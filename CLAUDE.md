@@ -132,6 +132,15 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
 - **Contribution missing** (#153): an investment-like account with a balance (not 0) before its first contribution
   gets `uncovered_from` in `/api/accounts` and a ⚠ in the list, charts, its window and when adding such a balance;
   until fixed, its gain starts at the first contribution. Not for accounts with `available_from` (granted shares).
+- **Recurring contributions** (#208): `ContributionSchedule` (`contribution_schedules`), several per investment-like
+  account; weekly (weekday chosen, 1 = Monday), monthly, quarterly or yearly (day 1-31, the last day in shorter months;
+  months counted from the start's month; a period whose day is before the start is skipped); positive amounts only;
+  end included. Each occurrence is a normal `Contribution` linked by `schedule_id` (🔁 in the UI), made lazily up to
+  the user's today by `recurring.materialize_due` when accounts or contributions are read (no background job: the
+  encrypted DBs open only in the user's requests). Editing a schedule regenerates all its contributions (past ones
+  too), deleting it deletes them; linked contributions can't be edited/deleted alone (409); an account with schedules
+  can't change to a non-investment type; archived accounts keep generating. JSON (format 4) exports the schedules and
+  only the manual contributions; import regenerates the rest.
 - **Mortgages** (#128, #130-#132): fixed rate only, French system; the schedule is computed by `app/mortgage.py`
   (never stored), installments paid automatically by date, no per-installment edits; the simulator is the stateless
   `POST /api/mortgages/{id}/simulate`. Not linked to a `loan` account and outside the totals (decided for now).

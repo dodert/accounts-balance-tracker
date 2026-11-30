@@ -253,6 +253,48 @@ def test_upgrade_to_app_settings_keeps_the_data(tmp_path):
     assert len(list(tmp_path.glob("db.sqlite.backup-0008-to-*"))) == 1
 
 
+def test_upgrade_to_contribution_schedules_keeps_the_data(tmp_path):
+    """0010 adds recurring contributions; every contribution of a 0009 database stays (not linked to any schedule),
+    and deleting a schedule deletes only the contributions it made."""
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app.db import make_engine
+    from app.migrate import MIGRATIONS_DIR
+    from app.models import Contribution, ContributionSchedule, Frequency
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")  # the app's engine: foreign keys on
+    with engine.begin() as conn:
+        config = Config()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0009")
+        conn.execute(text("INSERT INTO accounts (id, name, type, currency, archived) VALUES (1, 'A', 'investment', 'EUR', 0)"))
+        conn.execute(text("INSERT INTO balances (account_id, date, amount) VALUES (1, '2026-01-01', 1500.1234)"))
+        conn.execute(text("INSERT INTO milestones (account_id, date, amount, description) VALUES (1, '2026-01-10', 300, 'Car')"))
+        conn.execute(text("INSERT INTO contributions (account_id, date, amount, note) VALUES (1, '2026-01-01', 1000.5, 'First')"))
+        conn.execute(text("INSERT INTO contributions (account_id, date, amount) VALUES (1, '2026-02-01', -200)"))
+        conn.execute(text("INSERT INTO app_settings (key, value) VALUES ('tour_seen', '1')"))
+    upgrade_database(engine)
+    with Session(engine) as db:
+        schedule = ContributionSchedule(account_id=1, amount=Decimal(100), frequency=Frequency.monthly, day=5,
+                                        start=date(2026, 3, 1))
+        schedule.contributions.append(Contribution(account_id=1, date=date(2026, 3, 5), amount=Decimal(100)))
+        db.add(schedule)
+        db.commit()
+    with engine.begin() as conn:
+        rows = conn.execute(text("SELECT date, amount, note, schedule_id FROM contributions ORDER BY date")).all()
+        assert [tuple(r) for r in rows] == [("2026-01-01", 1000.5, "First", None), ("2026-02-01", -200, None, None),
+                                           ("2026-03-05", 100, None, 1)]
+        conn.execute(text("DELETE FROM contribution_schedules"))
+        assert conn.scalar(text("SELECT count(*) FROM contributions")) == 2  # only the schedule's went with it
+        for table in ("accounts", "balances", "milestones", "app_settings"):
+            assert conn.scalar(text(f"SELECT count(*) FROM {table}")) == 1, table
+    assert len(list(tmp_path.glob("db.sqlite.backup-0009-to-*"))) == 1
+
+
 def _mode(path):
     return path.stat().st_mode & 0o777
 

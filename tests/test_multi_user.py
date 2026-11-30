@@ -107,6 +107,24 @@ def test_users_do_not_see_each_other(setup):
     assert [a["name"] for a in bob.get("/api/accounts").json()] == ["Bob's"]
 
 
+def test_recurring_contributions_in_an_encrypted_database(setup, monkeypatch):
+    """A recurring contribution makes its contributions in the user's encrypted database, the due ones when read."""
+    from datetime import date
+
+    from app import clock
+    app, admin = setup
+    monkeypatch.setattr(clock, "today", lambda: date(2026, 3, 10))
+    ana, _ = sign_up(app, invite(admin))
+    fund = ana.post("/api/accounts", json={"name": "Fund", "type": "investment"}).json()
+    r = ana.post(f"/api/accounts/{fund['id']}/schedules",
+                 json={"amount": 1000000, "frequency": "monthly", "day": 10, "start": "2026-01-01"})
+    assert r.status_code == 201, r.text
+    assert [c["date"] for c in ana.get("/api/contributions").json()] == ["2026-01-10", "2026-02-10", "2026-03-10"]
+    monkeypatch.setattr(clock, "today", lambda: date(2026, 4, 10))
+    assert len(ana.get("/api/accounts").json()) == 1
+    assert [c["date"] for c in ana.get("/api/contributions").json()][-1] == "2026-04-10"
+
+
 def test_an_invitation_works_once(setup):
     """An invitation link works only once."""
     app, admin = setup

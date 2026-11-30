@@ -67,6 +67,10 @@ class Account(Base):
         back_populates="account", cascade="all, delete-orphan", passive_deletes=True,
         order_by="[Contribution.date, Contribution.id]",
     )
+    schedules: Mapped[list["ContributionSchedule"]] = relationship(
+        back_populates="account", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="ContributionSchedule.id",
+    )
 
 
 class Balance(Base):
@@ -98,19 +102,58 @@ class Milestone(Base):
     account: Mapped[Account] = relationship(back_populates="milestones")
 
 
+class Frequency(str, enum.Enum):
+    """How often a recurring contribution is made (#208)."""
+    weekly = "weekly"
+    monthly = "monthly"
+    quarterly = "quarterly"
+    yearly = "yearly"
+
+
+class ContributionSchedule(Base):
+    """A recurring contribution (#208): `amount` every week (on weekday `day`, 1 = Monday) or every 1, 3 or 12 months
+    counted from the start's month (on day `day` of the month, the last day in shorter months), from `start` to
+    `end` (both included; no end = for ever). Each occurrence up to the user's today is stored as a contribution
+    linked to it (app/recurring.py), so the charts treat it as any other; changing the schedule regenerates them."""
+    __tablename__ = "contribution_schedules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(16, 4))
+    frequency: Mapped[Frequency] = mapped_column(
+        Enum(Frequency, native_enum=False, length=10, values_callable=lambda e: [m.value for m in e]),
+    )
+    day: Mapped[int] = mapped_column(Integer)
+    start: Mapped[date] = mapped_column(Date)
+    end: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    account: Mapped[Account] = relationship(back_populates="schedules")
+    contributions: Mapped[list["Contribution"]] = relationship(
+        back_populates="schedule", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="Contribution.date",
+    )
+
+
 class Contribution(Base):
     """Money put into an account (e.g. an investment fund) on a day; negative when it was taken out. The
-    charts draw what was contributed so far next to the balance (what it is worth), and the gain between them."""
+    charts draw what was contributed so far next to the balance (what it is worth), and the gain between them.
+    One made by a recurring contribution is linked to it (`schedule_id`): automatic, changed only through it."""
     __tablename__ = "contributions"
+    __table_args__ = (UniqueConstraint("schedule_id", "date", name="uq_contribution_schedule_date"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
     date: Mapped[date] = mapped_column(Date)
     amount: Mapped[Decimal] = mapped_column(Numeric(16, 4))
     note: Mapped[str | None] = mapped_column(String(300))
+    schedule_id: Mapped[int | None] = mapped_column(
+        ForeignKey("contribution_schedules.id", ondelete="CASCADE", name="fk_contributions_schedule_id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     account: Mapped[Account] = relationship(back_populates="contributions")
+    schedule: Mapped[ContributionSchedule | None] = relationship(back_populates="contributions")
 
 
 class FxRate(Base):

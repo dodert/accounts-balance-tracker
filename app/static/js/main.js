@@ -1,6 +1,6 @@
 // Start: loads everything and wires every part of the page. The other modules are in this folder, one
 // per part of the page; i18n.js (t, initI18n...) is a classic script loaded before, shared with the other pages.
-import { initAccounts, loadAccounts, loadContributions, loadMilestones } from "./accounts.js";
+import { initAccounts, loadAccounts, loadContributions, loadMilestones, loadSchedules } from "./accounts.js";
 import { api } from "./api.js";
 import { initChangelog, maybeShowChangelog } from "./changelog.js";
 import { initCharts, loadHistory } from "./charts.js";
@@ -17,7 +17,7 @@ import { initTotals, loadTotals } from "./totals.js";
 import { initTour, maybeStartTour } from "./tour.js";
 
 export async function refresh() {
-  await Promise.all([loadAccounts(), loadTotals(), loadMilestones(), loadContributions(), loadMortgages()]);
+  await Promise.all([loadAccounts(), loadTotals(), loadMilestones(), loadContributions(), loadSchedules(), loadMortgages()]);
   await loadHistory();
 }
 

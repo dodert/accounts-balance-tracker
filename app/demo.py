@@ -20,7 +20,20 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from .db import Base, make_engine, make_sessionmaker
-from .models import Account, AccountType, Balance, Contribution, FxRate, Milestone, Mortgage, Prepayment, PrepaymentMode
+from .models import (
+    Account,
+    AccountType,
+    Balance,
+    Contribution,
+    ContributionSchedule,
+    Frequency,
+    FxRate,
+    Milestone,
+    Mortgage,
+    Prepayment,
+    PrepaymentMode,
+)
+from .recurring import sync
 
 COOKIE = "abt_demo"
 # Most size of a demo database: anyone can try the demo, so its files (in the temporary folder) can't grow without end
@@ -50,6 +63,8 @@ class Sample:
     decimals: int = 2             # of each balance (a fund's value often has 4, #120)
     # Money put in: (on its first month, every month after it); the rest of the change is gain or loss
     contributed: tuple[float, float] | None = None
+    # The monthly contributions after the first are a recurring contribution (#208) with this note, by language
+    recurring: dict[str, str] | None = None
 
 
 SAMPLES = [
@@ -63,7 +78,8 @@ SAMPLES = [
     Sample({"en": "Term deposit", "es": "Depósito a plazo"}, "Caja Litoral", AccountType.savings, "EUR", 10000, 0, 0,
            closed_month=14, note={"en": "Matured", "es": "Vencido"}),
     Sample({"en": "Index fund", "es": "Fondo indexado"}, "Northwind Brokers", AccountType.investment, "EUR", 32000, 600, 1200,
-           decimals=4, contributed=(29000, 400)),
+           decimals=4, contributed=(29000, 400),
+           recurring={"en": "Monthly transfer", "es": "Aportación mensual"}),
     Sample({"en": "US stocks", "es": "Acciones EE. UU."}, "Northwind Brokers", AccountType.investment, "USD", 9000, 250, 700,
            contributed=(8500, 150)),
     Sample({"en": "Stock options", "es": "Stock options"}, "Northwind Brokers", AccountType.investment, "USD", 4000, 250, 600,
@@ -132,7 +148,9 @@ def seed(db: Session, lang: str = "en", today: date | None = None) -> None:
             if sample.contributed and not closing:
                 first, monthly_in = sample.contributed
                 put_in = first if n == sample.first_month else monthly_in
-                if put_in:  # a contribution is never 0
+                if put_in and sample.recurring and n > sample.first_month:
+                    pass  # made by the recurring contribution below
+                elif put_in:  # a contribution is never 0
                     account.contributions.append(Contribution(date=day, amount=Decimal(put_in)))
             monthly = sample.after_peak if sample.peak_month is not None and n >= sample.peak_month else sample.monthly
             value += monthly + rng.uniform(-sample.noise, sample.noise)
@@ -140,6 +158,12 @@ def seed(db: Session, lang: str = "en", today: date | None = None) -> None:
                 if month == n:  # the expense, a few days into the month, and the balance drops by it
                     account.milestones.append(Milestone(date=day + timedelta(days=12), amount=Decimal(cost), description=description[lang]))
                     value -= cost
+        if sample.recurring:
+            schedule = ContributionSchedule(amount=Decimal(sample.contributed[1]), frequency=Frequency.monthly, day=1,
+                                            start=days[sample.first_month + 1], note=sample.recurring[lang])
+            account.schedules.append(schedule)
+            db.flush()
+            sync(db, schedule, today)
     m = MORTGAGE
     mortgage = Mortgage(name=m["name"][lang], institution=m["institution"], currency="EUR", principal=m["principal"],
                         rate=m["rate"], discount=m["discount"], term_months=m["term_months"],

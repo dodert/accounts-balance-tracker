@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from .models import AccountType, PrepaymentMode
+from .models import AccountType, Frequency, PrepaymentMode
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Currency = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")]
@@ -169,6 +169,49 @@ class ContributionOut(BaseModel):
     date: Date
     amount: Units
     note: str | None
+    # Made by this recurring contribution (#208): automatic, changed only through it
+    schedule_id: int | None = None
+
+
+class RecurringIn(BaseModel):
+    """A recurring contribution (#208): `amount` every week on weekday `day` (1 = Monday ... 7 = Sunday), or every
+    1, 3 or 12 months counted from the start's month on day `day` (1-31; the last day in shorter months)."""
+    amount: Amount
+    frequency: Frequency
+    day: int = Field(ge=1, le=31)
+    start: Date
+    end: Date | None = None
+    note: Note | None = None
+
+    _blanks = field_validator("note", "end", mode="before")(_blank_is_none)
+
+    @field_validator("amount")
+    @classmethod
+    def positive(cls, value: Decimal) -> Decimal:
+        if value <= 0:
+            raise ValueError("a recurring contribution must be more than 0")
+        return value
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.frequency == Frequency.weekly and self.day > 7:
+            raise ValueError("a weekly contribution's day is a day of the week: 1 (Monday) to 7 (Sunday)")
+        if self.end is not None and self.end < self.start:
+            raise ValueError("the end can't be before the start")
+        return self
+
+
+class RecurringOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    account_id: int
+    amount: Units
+    frequency: Frequency
+    day: int
+    start: Date
+    end: Date | None
+    note: str | None
 
 
 class BalanceOut(BaseModel):
@@ -274,6 +317,7 @@ class JsonImportOut(BaseModel):
     balances_created: int
     milestones_created: int
     contributions_created: int
+    recurring_created: int = 0
     mortgages_created: int = 0
     prepayments_created: int = 0
     # What was already there (merge): not imported, listed (the first ones)
