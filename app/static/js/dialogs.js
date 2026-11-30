@@ -39,6 +39,7 @@ export async function openAccount(id) {
     setDate($("#nc-date"), today());
     $("#nc-amount").value = "";
     $("#nc-note").value = "";
+    resetRecurringForm();
     renderMilestones();
     renderContributions();
     await loadBalances();
@@ -103,19 +104,82 @@ export function renderContributions() {
   $("#contributions-section").hidden = !(INVESTMENT_TYPES.includes($("#account-type").value) || mine.length);
   let sum = 0;
   const rows = mine.map((c) => ({ ...c, total: (sum += c.amount) })).reverse();
+  renderRecurring();
   $("#contributions-summary").innerHTML = mine.length && account.balance !== null
     ? `${esc(t("contributions.summary", { contributed: money(sum, account.currency), value: money(account.balance, account.currency) }))} · ${gainText(account.balance, sum, account.currency)}`
     : "";
   $("#contributions-table thead").hidden = !rows.length;
   $("#contributions-table tbody").innerHTML = rows.length ? rows.map((c) => `
     <tr>
-      <td>${esc(fmtDate(c.date))}</td>
+      <td>${c.schedule_id ? `<span class="auto" title="${esc(t("contributions.automatic"))}" aria-label="${esc(t("contributions.automatic"))}">🔁</span> ` : ""}${esc(fmtDate(c.date))}</td>
       <td class="num">${esc(exactMoney(c.amount, account.currency))}</td>
       <td class="num">${esc(money(c.total, account.currency))}</td>
       <td class="note">${esc(c.note ?? "")}</td>
-      <td class="actions"><button type="button" class="icon danger" data-delete="${c.id}" title="${esc(t("common.delete"))}" aria-label="${esc(t("common.delete"))}">✕</button></td>
+      <td class="actions">${c.schedule_id ? "" : `<button type="button" class="icon danger" data-delete="${c.id}" title="${esc(t("common.delete"))}" aria-label="${esc(t("common.delete"))}">✕</button>`}</td>
     </tr>`).join("") : `<tr><td class="hint">${esc(t("contributions.none"))}</td></tr>`;
   renderUncovered();
+}
+
+// --- Recurring contributions (#208): each makes contributions on its own, linked to it ---
+
+// The name of a weekday, 1 = Monday ... 7 = Sunday (1 January 2024 was a Monday)
+const weekdayName = (day) => new Intl.DateTimeFormat(fmtLocale(), { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, day)));
+
+// How often and when, e.g. "Every month, day 5 · from 1 Jan 2026 until 31 Dec 2026"
+function recurringText(s) {
+  const when = s.frequency === "weekly" ? t("recurring.every_week", { day: weekdayName(s.day) }) : t(`recurring.every_${s.frequency}`, { day: s.day });
+  const range = s.end ? t("recurring.range_until", { start: fmtDate(s.start), end: fmtDate(s.end) }) : t("recurring.range", { start: fmtDate(s.start) });
+  return `${when} · ${range}`;
+}
+
+// The day list: weekdays for weekly, 1-31 otherwise (the last day of shorter months), keeping the chosen one if it fits
+function fillRecurringDays(day) {
+  const weekly = $("#nr-frequency").value === "weekly";
+  const select = $("#nr-day");
+  const options = weekly ? [1, 2, 3, 4, 5, 6, 7].map((d) => [d, weekdayName(d)]) : Array.from({ length: 31 }, (_, i) => [i + 1, String(i + 1)]);
+  select.innerHTML = options.map(([value, label]) => `<option value="${value}">${esc(label)}</option>`).join("");
+  select.value = String(day && day <= options.length ? day : options[0][0]);
+  select.title = weekly ? "" : t("recurring.day_hint");
+}
+
+const isoWeekday = (iso) => ((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+
+export function resetRecurringForm() {
+  state.editingSchedule = null;
+  $("#nr-amount").value = "";
+  $("#nr-frequency").value = "monthly";
+  fillRecurringDays(Number(today().slice(8)));
+  setDate($("#nr-start"), today());
+  setDate($("#nr-end"), "");
+  $("#nr-end").placeholder = ""; // empty means no end: no example date that looks like a value
+  $("#nr-note").value = "";
+  $("#nr-save").textContent = t("account.add_balance");
+  $("#nr-cancel").hidden = true;
+  markClean($("#recurring-form"));
+}
+
+function editRecurring(s) {
+  state.editingSchedule = s.id;
+  $("#nr-amount").value = amountText(s.amount);
+  $("#nr-frequency").value = s.frequency;
+  fillRecurringDays(s.day);
+  setDate($("#nr-start"), s.start);
+  setDate($("#nr-end"), s.end ?? "");
+  $("#nr-end").placeholder = "";
+  $("#nr-note").value = s.note ?? "";
+  $("#nr-save").textContent = t("common.save");
+  $("#nr-cancel").hidden = false;
+  $("#nr-amount").focus();
+}
+
+function renderRecurring() {
+  const account = state.editing;
+  const mine = state.schedules.filter((s) => s.account_id === account.id);
+  $("#recurring-section").hidden = !(INVESTMENT_TYPES.includes($("#account-type").value) || mine.length);
+  $("#manual-contributions-title").hidden = $("#recurring-section").hidden;
+  $("#recurring-list").innerHTML = mine.map((s) => `
+    <li><span class="auto" aria-hidden="true">🔁</span> <strong>${esc(exactMoney(s.amount, account.currency))}</strong> <span>${esc(recurringText(s))}</span>${s.note ? ` <span class="note">· ${esc(s.note)}</span>` : ""}
+      <span class="actions"><button type="button" class="icon" data-edit="${s.id}" title="${esc(t("recurring.edit"))}" aria-label="${esc(t("recurring.edit"))}">✎</button><button type="button" class="icon danger" data-delete="${s.id}" title="${esc(t("common.delete"))}" aria-label="${esc(t("common.delete"))}">✕</button></span></li>`).join("");
 }
 
 // A contribution missing (#153): the account's warning, and the one under a new balance dated before any contribution
@@ -281,6 +345,49 @@ export function initDialogs() {
       setError($("#account-error"), err);
     }
   });
+  $("#nr-frequency").addEventListener("change", () => {
+    // A weekly one keeps the start's weekday; the others the start's day of the month
+    let start = today();
+    try { start = getDate($("#nr-start")); } catch { /* not a date yet */ }
+    fillRecurringDays($("#nr-frequency").value === "weekly" ? isoWeekday(start) : Number(start.slice(8)));
+  });
+  $("#nr-cancel").addEventListener("click", () => resetRecurringForm());
+  $("#nr-save").addEventListener("click", async () => {
+    try {
+      const amount = parseAmount($("#nr-amount").value);
+      if (amount === null) throw new Error(t("error.amount_required"));
+      if (amount <= 0) throw new Error(t("recurring.positive"));
+      const json = {
+        amount, frequency: $("#nr-frequency").value, day: Number($("#nr-day").value), start: getDate($("#nr-start")),
+        end: $("#nr-end").value.trim() ? getDate($("#nr-end")) : null, note: $("#nr-note").value,
+      };
+      if (state.editingSchedule) await api(`/api/schedules/${state.editingSchedule}`, { method: "PUT", json });
+      else await api(`/api/accounts/${state.editing.id}/schedules`, { json });
+      resetRecurringForm();
+      setError($("#account-error"), null);
+      await refresh();
+      renderContributions();
+    } catch (err) {
+      setError($("#account-error"), err);
+    }
+  });
+  $("#recurring-list").addEventListener("click", async (e) => {
+    const edit = e.target.closest("[data-edit]");
+    if (edit) {
+      editRecurring(state.schedules.find((s) => s.id === Number(edit.dataset.edit)));
+      return;
+    }
+    const btn = e.target.closest("[data-delete]");
+    if (!btn || !confirm(t("recurring.confirm_delete"))) return;
+    try {
+      await api(`/api/schedules/${btn.dataset.delete}`, { method: "DELETE" });
+      if (state.editingSchedule === Number(btn.dataset.delete)) resetRecurringForm();
+      await refresh();
+      renderContributions();
+    } catch (err) {
+      setError($("#account-error"), err);
+    }
+  });
   $("#contributions-table").addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-delete]");
     if (!btn || !confirm(t("contributions.confirm_delete"))) return;
@@ -392,7 +499,7 @@ export function initDialogs() {
     if (body.get("mode") === "replace" && !confirm(t("json.confirm_replace"))) return;
     try {
       const r = await api("/api/import/json", { method: "POST", body });
-      out.textContent = [t("json.result", { accounts: r.accounts_created, balances: r.balances_created, milestones: r.milestones_created, contributions: r.contributions_created, mortgages: r.mortgages_created, prepayments: r.prepayments_created }),
+      out.textContent = [t("json.result", { accounts: r.accounts_created, balances: r.balances_created, milestones: r.milestones_created, contributions: r.contributions_created, recurring: r.recurring_created ?? 0, mortgages: r.mortgages_created, prepayments: r.prepayments_created }),
         ...duplicateLines(r)].join("\n");
       await refresh();
     } catch (err) {

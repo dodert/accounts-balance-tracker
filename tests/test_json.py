@@ -41,7 +41,7 @@ def test_export_has_everything(client):
     res = client.get("/api/export/json")
     assert res.headers["content-disposition"].startswith("attachment") and ".json" in res.headers["content-disposition"]
     data = res.json()
-    assert (data["format"], data["version"]) == ("accounts-balance-tracker", 3)
+    assert (data["format"], data["version"]) == ("accounts-balance-tracker", 4)
     accounts = {a["name"]: a for a in data["accounts"]}
     assert set(accounts) == {"ING", "Old", "Empty"}  # also an account without balances
     ing = accounts["ING"]
@@ -50,7 +50,7 @@ def test_export_has_everything(client):
                                {"date": "2026-02-28", "amount": "1100.00", "note": None}]
     assert ing["milestones"] == [{"date": "2026-02-01", "amount": "300.00", "description": "Car"}]
     assert ing["contributions"] == [{"date": "2026-01-05", "amount": "500.00", "note": "first"}]
-    assert accounts["Old"]["contributions"] == []
+    assert accounts["Old"]["contributions"] == [] and ing["recurring"] == []
     assert accounts["Old"]["archived"] is True and accounts["Old"]["currency"] == "USD"
     assert data["mortgages"] == [{
         "name": "Home", "institution": "ING Bank", "currency": "EUR", "principal": "150000.1234", "rate": "3.1",
@@ -68,7 +68,7 @@ def test_replace_round_trip_gives_the_same_data(client, tmp_path):
     res = post(other, exported, "replace")
     assert res.status_code == 200, res.text
     assert res.json() == {"accounts_created": 3, "balances_created": 3, "milestones_created": 1,
-                          "contributions_created": 1, "mortgages_created": 1, "prepayments_created": 1,
+                          "contributions_created": 1, "recurring_created": 0, "mortgages_created": 1, "prepayments_created": 1,
                           "duplicates_count": 0, "duplicates": []}
     assert snapshot(other)["accounts"] == snapshot(client)["accounts"]
     assert snapshot(other)["mortgages"] == snapshot(client)["mortgages"]

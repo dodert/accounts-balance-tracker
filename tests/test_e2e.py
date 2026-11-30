@@ -200,6 +200,49 @@ def test_the_contributed_line_steps_on_each_contribution_date(page):
     assert xs[-1] > solid[-1]  # the chart goes on to the last contribution
 
 
+def test_a_recurring_contribution_makes_its_contributions_and_changes_them_all(page):
+    """A recurring contribution (#208) in the account's window makes its past contributions (🔁, not deletable one by
+    one); editing it changes them all and deleting it deletes them."""
+    fund = page.request.post("/api/accounts", data={"name": "Fund", "type": "investment"}).json()
+    page.request.post(f"/api/accounts/{fund['id']}/balances", data={"date": "2026-01-01", "amount": 1000 * 10000})
+    open_app(page)
+    page.locator("#accounts-table tbody tr", has_text="Fund").click()
+    page.locator("#recurring-section").wait_for()
+    page.fill("#nr-amount", "100")
+    page.select_option("#nr-frequency", "monthly")
+    page.select_option("#nr-day", "31")
+    page.fill("#nr-start", "2026-01-01")
+    page.fill("#nr-end", "2026-03-31")
+    page.fill("#nr-note", "Monthly")
+    page.click("#nr-save")
+    item = page.locator("#recurring-list li")
+    item.wait_for()
+    assert "Every month, day 31" in item.text_content() and "Monthly" in item.text_content()
+    rows = page.locator("#contributions-table tbody tr")
+    assert rows.count() == 3
+    assert [r.locator("td").first.text_content().strip() for r in rows.all()] == [
+        "🔁 31 Mar 2026", "🔁 2 Mar 2026", "🔁 2 Feb 2026"]  # newest first; 31 Jan and 28 Feb are Saturdays
+    assert page.locator("#contributions-table [data-delete]").count() == 0
+    # Editing it changes every contribution it made
+    item.locator("[data-edit]").click()
+    assert page.input_value("#nr-amount") == "100.00" and page.input_value("#nr-day") == "31"
+    page.fill("#nr-amount", "200")
+    page.select_option("#nr-frequency", "quarterly")
+    page.select_option("#nr-day", "15")
+    page.click("#nr-save")
+    page.locator("#contributions-table tbody tr", has_text="15 Jan 2026").wait_for()
+    assert rows.count() == 1 and "€200.00" in rows.first.text_content()
+    assert "Every 3 months, day 15" in item.text_content()
+    # A weekly one shows the weekdays
+    page.select_option("#nr-frequency", "weekly")
+    assert page.locator("#nr-day option").all_text_contents() == ["Monday", "Tuesday", "Wednesday", "Thursday",
+                                                                  "Friday", "Saturday", "Sunday"]
+    # Deleting it deletes them
+    item.locator("[data-delete]").click()
+    page.locator("#contributions-table td.hint").wait_for()
+    assert page.locator("#recurring-list li").count() == 0
+
+
 def test_the_background_follows_the_gain_or_the_value_as_chosen_in_the_settings(page):
     """With contributions the background follows the gain (red here) by default, or the value (green) in ⚙."""
     euro = 10000  # amounts in ten-thousandths

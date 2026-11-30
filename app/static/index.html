@@ -211,6 +211,22 @@
           <h3 data-i18n="contributions.title">Contributions</h3>
           <p class="hint" data-i18n="contributions.hint">The money you put in (negative when you take it out). The charts show it next to the balance, which is what the account is worth, and the gain between them. Reinvested dividends are gain, not contributions.</p>
           <p class="contributions-summary" id="contributions-summary"></p>
+          <div id="recurring-section" hidden>
+            <h4 data-i18n="recurring.title">Recurring contributions</h4>
+            <p class="hint" data-i18n="recurring.hint">Made on their own on the chosen day (a weekend one moves to Monday), from the start (the past ones too) until the end. Changing one changes every contribution it made, and deleting it deletes them.</p>
+            <ul class="recurring-list" id="recurring-list"></ul>
+            <div class="row add-balance" id="recurring-form">
+              <label><span data-i18n="contributions.amount">Amount</span> <input type="text" inputmode="decimal" id="nr-amount"></label>
+              <label><span data-i18n="recurring.frequency">Every</span> <select id="nr-frequency"><option value="weekly" data-i18n="recurring.weekly">Week</option><option value="monthly" selected data-i18n="recurring.monthly">Month</option><option value="quarterly" data-i18n="recurring.quarterly">3 months</option><option value="yearly" data-i18n="recurring.yearly">Year</option></select></label>
+              <label><span data-i18n="recurring.day">Day</span> <select id="nr-day"></select></label>
+              <label><span data-i18n="recurring.start">From</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" id="nr-start"><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
+              <label><span data-i18n="recurring.end">Until (optional)</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" id="nr-end"><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
+              <label><span data-i18n="account.note">Note</span> <input id="nr-note" maxlength="300"></label>
+              <button type="button" id="nr-save" data-i18n="account.add_balance">Add</button>
+              <button type="button" id="nr-cancel" hidden data-i18n="common.cancel">Cancel</button>
+            </div>
+          </div>
+          <h4 id="manual-contributions-title" hidden data-i18n="recurring.manual">Other contributions</h4>
           <div class="row add-balance">
             <label><span data-i18n="update.date">Date</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" id="nc-date"><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
             <label><span data-i18n="contributions.amount">Amount</span> <input type="text" inputmode="decimal" id="nc-amount"></label>
@@ -350,7 +366,7 @@
   <dialog id="json-dlg" aria-labelledby="json-dlg-title">
     <form method="dialog" id="json-form">
       <h2 id="json-dlg-title" data-i18n="json.title">Import JSON</h2>
-      <p class="hint" data-i18n="json.hint">A file from "Export everything (JSON)": accounts with all their details, balances, milestones and contributions, and mortgages with their prepayments.</p>
+      <p class="hint" data-i18n="json.hint">A file from "Export everything (JSON)": accounts with all their details, balances, milestones, contributions and recurring contributions, and mortgages with their prepayments.</p>
       <input type="file" name="file" accept=".json,application/json" required>
       <fieldset>
         <label class="radio"><input type="radio" name="mode" value="merge" checked> <span data-i18n="json.merge">Merge: add only what is not there yet (what already exists is not imported, and is listed)</span></label>

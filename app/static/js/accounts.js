@@ -16,6 +16,11 @@ export async function loadContributions() {
   state.contributions = await api("/api/contributions");
 }
 
+// Recurring contributions (#208): their contributions come with the others
+export async function loadSchedules() {
+  state.schedules = await api("/api/schedules");
+}
+
 export async function loadAccounts() {
   state.accounts = await api("/api/accounts");
   renderAccounts();
