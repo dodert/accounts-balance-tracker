@@ -166,6 +166,40 @@ def test_contributions_show_next_to_the_value(page):
     assert mini.locator("svg path.line.dashed").count() == 1
 
 
+def test_the_contributed_line_steps_on_each_contribution_date(page):
+    """The dashed contributed line steps on each contribution's own date, also between balances and after the last."""
+    euro = 10000
+    fund = page.request.post("/api/accounts", data={"name": "Fund", "type": "investment"}).json()
+    for day, amount in (("2026-01-01", 1000), ("2026-03-01", 1500)):
+        page.request.post(f"/api/accounts/{fund['id']}/balances", data={"date": day, "amount": amount * euro})
+    # One between the two balances, one after the last balance (but not in the future)
+    for day, amount in (("2026-01-01", 1000), ("2026-02-01", 300), ("2026-04-01", 200)):
+        page.request.post(f"/api/accounts/{fund['id']}/contributions", data={"date": day, "amount": amount * euro})
+    page.clock.set_fixed_time("2026-05-01T12:00:00")
+    open_app(page)
+    mini = page.locator("#multiples .mini", has_text="Fund")
+    mini.locator("svg path.line.dashed").wait_for()
+    src = page.evaluate("[...document.scripts].map((s) => s.src).find((s) => s.includes('/js/main.js'))")
+    steps = page.evaluate("""async (src) => {
+        const { contributedSteps, contributedValues } = await import(src.replace('main.js', 'charts.js'));
+        const { state } = await import(src.replace('main.js', 'state.js'));
+        const saved = [state.accounts, state.contributions];
+        state.accounts = [{ id: 1, currency: "EUR" }];
+        state.contributions = [{ account_id: 1, date: "2026-01-01", amount: 1000 }, { account_id: 1, date: "2026-02-01", amount: 300 }];
+        const a = { ids: [1], values: [null, 1000, 1500] }, h = { currency: "EUR", dates: ["2025-12-01", "2026-01-01", "2026-03-01"] };
+        const out = { steps: contributedSteps(a, h), values: contributedValues(a, h) };
+        [state.accounts, state.contributions] = saved;
+        return out;
+    }""", src)
+    assert steps == {"steps": [["2026-01-01", 1000], ["2026-02-01", 1000], ["2026-02-01", 1300], ["2026-03-01", 1300]],
+                     "values": [None, 1000, 1300]}
+    # On the chart: flat, up on 1 Feb (two points at the same x), flat, and up on 1 Apr, after the last balance
+    xs = [float(n) for n in re.findall(r"[ML]([\d.]+),", mini.locator("svg path.line.dashed").get_attribute("d"))]
+    assert len(xs) == 6 and xs[0] < xs[1] == xs[2] < xs[3] == xs[4] == xs[5], xs
+    solid = [float(n) for n in re.findall(r"[ML]([\d.]+),", mini.locator("svg path.line:not(.dashed)").get_attribute("d"))]
+    assert xs[-1] > solid[-1]  # the chart goes on to the last contribution
+
+
 def test_the_background_follows_the_gain_or_the_value_as_chosen_in_the_settings(page):
     """With contributions the background follows the gain (red here) by default, or the value (green) in ⚙."""
     euro = 10000  # amounts in ten-thousandths
