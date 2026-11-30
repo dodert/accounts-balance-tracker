@@ -1,45 +1,64 @@
 """Export and import of all the data as JSON: every account with all its fields, balances, milestones and
-contributions, and the mortgages with their prepayments.
+contributions, recurring contributions, and the mortgages with their prepayments.
 
-Format (FORMAT_VERSION 3; versions 1 and 2 files are still read):
+Format (FORMAT_VERSION 4; versions 1 to 3 files are still read):
 
-    {"format": "accounts-balance-tracker", "version": 2, "exported_at": "...", "app_version": "...",
+    {"format": "accounts-balance-tracker", "version": 4, "exported_at": "...", "app_version": "...",
      "accounts": [{"name": "...", "type": "bank", "currency": "EUR", "institution": null,
                    "available_from": null, "notes": null, "archived": false,
                    "balances": [{"date": "2026-01-31", "amount": "1234.56", "note": null}],
                    "milestones": [{"date": "2026-02-01", "amount": "300.00", "description": "..."}],
-                   "contributions": [{"date": "2026-01-05", "amount": "500.00", "note": null}]}],
+                   "contributions": [{"date": "2026-01-05", "amount": "500.00", "note": null}],
+                   "recurring": [{"amount": "100.00", "frequency": "monthly", "day": 5, "start": "2026-01-01",
+                                  "end": null, "note": null}]}],
      "mortgages": [{"name": "...", "institution": null, "currency": "EUR", "principal": "150000.00",
                     "rate": "2.95", "discount": "0.5", "term_months": 300, "first_payment": "2024-02-05",
                     "payment_day": 5, "notes": null,
                     "prepayments": [{"date": "2025-06-10", "amount": "6000.00", "mode": "reduce_term",
                                      "fee": "0.00", "note": null}]}]}
 
-`contributions` came later (0.39.0) and `mortgages` with version 3 (0.42.0); a file without them imports as before.
+`contributions` came later (0.39.0), `mortgages` with version 3 (0.42.0) and `recurring` with version 4 (#208); a file
+without them imports as before. `contributions` has only the ones added by hand: the ones a recurring contribution
+made are made again from it when the file is imported (up to that day).
 
 Amounts are text, so they keep their exact decimals: up to 4 since version 2 (#120; version 1 had 2). Two ways to import:
 - replace: the database ends up with exactly the file's data (the caller makes a backup first).
 - merge: only what is not there yet is added. An account is found by its name and institution (as in the
   CSV import); a balance that already exists for that account and date, or the same milestone (account,
-  date, amount and description), or the same contribution (account, date, amount and note), is not imported
-  and is listed as a duplicate. An existing account keeps
+  date, amount and description), or the same contribution (account, date, amount and note), or the same recurring
+  contribution (account and all its fields), is not imported and is listed as a duplicate. An existing account keeps
   its own fields.
 The whole file is checked before anything is changed: a file with an error changes nothing.
 """
 import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from itertools import islice
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
-from .models import Account, AccountType, Balance, Contribution, Milestone, Mortgage, Prepayment, PrepaymentMode
+from . import clock
+from .models import (
+    INVESTMENT_TYPES,
+    Account,
+    AccountType,
+    Balance,
+    Contribution,
+    ContributionSchedule,
+    Frequency,
+    Milestone,
+    Mortgage,
+    Prepayment,
+    PrepaymentMode,
+)
+from .recurring import MAX_OCCURRENCES, occurrences, sync
 from .schemas import Currency, DecimalAmount, Name, Note, Notes, Rate, amount_text
 
 FORMAT = "accounts-balance-tracker"
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 MAX_LISTED = 200  # duplicates listed in the answer; the count is always the full one
 
 
@@ -70,6 +89,26 @@ class ContributionIn(_Item):
     note: Note | None = None
 
 
+class RecurringIn(_Item):
+    amount: DecimalAmount = Field(gt=0)
+    frequency: Frequency
+    day: int = Field(ge=1, le=31)
+    start: date
+    end: date | None = None
+    note: Note | None = None
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.frequency == Frequency.weekly and self.day > 7:
+            raise ValueError("a weekly contribution's day is a day of the week: 1 (Monday) to 7 (Sunday)")
+        if self.end is not None and self.end < self.start:
+            raise ValueError("the end can't be before the start")
+        return self
+
+    def key(self) -> tuple:
+        return self.amount, self.frequency, self.day, self.start, self.end, self.note
+
+
 class AccountIn(_Item):
     name: Name
     type: AccountType = AccountType.bank
@@ -81,6 +120,7 @@ class AccountIn(_Item):
     balances: list[BalanceIn] = []
     milestones: list[MilestoneIn] = []
     contributions: list[ContributionIn] = []
+    recurring: list[RecurringIn] = []
 
 
 class PrepaymentIn(_Item):
@@ -130,7 +170,7 @@ def _rate(value: Decimal) -> str:
 def export_json(db: Session, app_version: str = "") -> str:
     accounts = db.scalars(select(Account).order_by(Account.name, Account.institution, Account.id)
                           .options(selectinload(Account.balances), selectinload(Account.milestones),
-                                   selectinload(Account.contributions)))
+                                   selectinload(Account.contributions), selectinload(Account.schedules)))
     mortgages = db.scalars(select(Mortgage).order_by(Mortgage.name, Mortgage.institution, Mortgage.id)
                            .options(selectinload(Mortgage.prepayments)))
     data = {
@@ -145,7 +185,10 @@ def export_json(db: Session, app_version: str = "") -> str:
             "milestones": [{"date": m.date.isoformat(), "amount": _text(m.amount), "description": m.description}
                            for m in a.milestones],
             "contributions": [{"date": c.date.isoformat(), "amount": _text(c.amount), "note": c.note}
-                              for c in a.contributions],
+                              for c in a.contributions if c.schedule_id is None],
+            "recurring": [{"amount": _text(r.amount), "frequency": r.frequency.value, "day": r.day,
+                           "start": r.start.isoformat(), "end": r.end.isoformat() if r.end else None, "note": r.note}
+                          for r in a.schedules],
         } for a in accounts],
         "mortgages": [{
             "name": m.name, "institution": m.institution, "currency": m.currency, "principal": _text(m.principal),
@@ -191,6 +234,14 @@ def parse_backup(data: bytes) -> Backup:
         days = [b.date for b in account.balances]
         if len(days) != len(set(days)):
             raise ValueError(f"Invalid file: '{_label(account.name, account.institution)}' has two balances on the same day")
+        if account.recurring and account.type not in INVESTMENT_TYPES:
+            raise ValueError(f"Invalid file: '{_label(account.name, account.institution)}' has recurring contributions "
+                             "but isn't an investment, pension or crypto account")
+        for r in account.recurring:
+            days = occurrences(r.frequency, r.day, r.start, r.end, clock.today())
+            if next(islice(days, MAX_OCCURRENCES, None), None) is not None:
+                raise ValueError(f"Invalid file: a recurring contribution of '{_label(account.name, account.institution)}'"
+                                 f" makes more than {MAX_OCCURRENCES} contributions")
     seen = set()
     for mortgage in backup.mortgages:
         key = _key(mortgage.name, mortgage.institution)
@@ -207,6 +258,7 @@ def _new_account(account: AccountIn) -> Account:
 
 def import_json(db: Session, backup: Backup, replace: bool) -> dict:
     result = {"accounts_created": 0, "balances_created": 0, "milestones_created": 0, "contributions_created": 0,
+              "recurring_created": 0,
               "mortgages_created": 0, "prepayments_created": 0, "duplicates_count": 0, "duplicates": []}
 
     def duplicate(text: str) -> None:
@@ -219,6 +271,7 @@ def import_json(db: Session, backup: Backup, replace: bool) -> dict:
         db.execute(delete(Balance))
         db.execute(delete(Milestone))
         db.execute(delete(Contribution))
+        db.execute(delete(ContributionSchedule))
         db.execute(delete(Account))
         db.execute(delete(Prepayment))
         db.execute(delete(Mortgage))
@@ -237,13 +290,18 @@ def import_json(db: Session, backup: Backup, replace: bool) -> dict:
             db.add(account)
             db.flush()
             result["accounts_created"] += 1
-            days, milestones, contributions = set(), set(), set()
+            days, milestones, contributions, recurring = set(), set(), set(), set()
         else:
             days = set(db.scalars(select(Balance.date).where(Balance.account_id == account.id)))
             milestones = {(m.date, m.amount, m.description)
                           for m in db.scalars(select(Milestone).where(Milestone.account_id == account.id))}
             contributions = {(c.date, c.amount, c.note)
-                             for c in db.scalars(select(Contribution).where(Contribution.account_id == account.id))}
+                             for c in db.scalars(select(Contribution).where(Contribution.account_id == account.id,
+                                                                             Contribution.schedule_id.is_(None)))}
+            recurring = {(r.amount, r.frequency, r.day, r.start, r.end, r.note) for r in account.schedules}
+            if item.recurring and account.type not in INVESTMENT_TYPES:
+                raise ValueError(f"'{label}' already exists and isn't an investment, pension or crypto account: it "
+                                 "can't have the file's recurring contributions")
         for b in item.balances:
             if b.date in days:
                 duplicate(f"{label}: balance on {b.date.isoformat()}")
@@ -267,6 +325,15 @@ def import_json(db: Session, backup: Backup, replace: bool) -> dict:
             db.add(Contribution(account_id=account.id, date=c.date, amount=c.amount, note=c.note))
             contributions.add(key)
             result["contributions_created"] += 1
+        for r in item.recurring:
+            if r.key() in recurring:
+                duplicate(f"{label}: recurring contribution from {r.start.isoformat()}")
+                continue
+            schedule = ContributionSchedule(account_id=account.id, **r.model_dump())
+            db.add(schedule)
+            sync(db, schedule)  # its contributions up to today
+            recurring.add(r.key())
+            result["recurring_created"] += 1
 
     for item in backup.mortgages:
         label = _label(item.name, item.institution)

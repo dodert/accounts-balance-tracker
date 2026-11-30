@@ -168,6 +168,13 @@ button.icon { padding: .1rem .45rem; font-size: .8rem; }
 .mini-sub { font-size: .78rem; color: var(--muted); margin: .1rem 0 .2rem 1.05rem; min-height: 1em; }
 .mini-contributed { margin-left: 0; display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .contributions-summary { margin: .2rem 0 .5rem; }
+/* Recurring contributions (#208): one line each, with its edit and delete buttons at the end */
+.recurring-list { list-style: none; margin: 0 0 .4rem; padding: 0; }
+.recurring-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .3rem 0; border-bottom: 1px solid var(--border); }
+.recurring-list .note { color: var(--muted); }
+.recurring-list .actions { margin-left: auto; display: flex; gap: .2rem; }
+#contributions-section h4 { margin: .8rem 0 .3rem; }
+.auto { cursor: help; }
 .mini-chart { width: 100%; }
 .mini-max, .mini-add { margin-left: .2rem; line-height: 1.2; }
 .detail { color: var(--muted); font-weight: normal; }

@@ -59,6 +59,12 @@ def test_demo_covers_the_features(client):
     for a in (a for a in accounts if a["type"] in ("investment", "pension") and a["name"] != "Stock options"):
         put_in = sum(c["amount"] for c in contributions if c["account_id"] == a["id"])
         assert 0 < put_in < a["balance"], a["name"]
+    # A recurring contribution (#208): the index fund's monthly ones, made by it since its second month
+    [recurring] = client.get("/api/schedules").json()
+    fund = next(a for a in accounts if a["name"] == "Index fund")
+    assert (recurring["account_id"], recurring["frequency"], recurring["day"]) == (fund["id"], "monthly", 1)
+    made = [c for c in contributions if c["schedule_id"] == recurring["id"]]
+    assert len(made) >= 12 and all(c["note"] == "Monthly transfer" for c in made)
     # A mortgage with a discount and a past prepayment of each kind, one with a fee
     mortgage = client.get("/api/mortgages").json()[0]
     assert mortgage["discount"] > 0
