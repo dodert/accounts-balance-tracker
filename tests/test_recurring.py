@@ -23,18 +23,32 @@ def days(frequency, day, start, end=None, until=TODAY):
 def test_monthly_falls_on_the_last_day_of_shorter_months():
     """Monthly on day 31: 28/29 February, 30 April, and the 31st again when the month has it."""
     assert days("monthly", 31, date(2024, 1, 1), until=date(2024, 5, 31)) == [
-        "2024-01-31", "2024-02-29", "2024-03-31", "2024-04-30", "2024-05-31"]
-    assert days("monthly", 30, date(2025, 2, 1), until=date(2025, 3, 31)) == ["2025-02-28", "2025-03-30"]
+        "2024-01-31", "2024-02-29", "2024-04-01", "2024-04-30", "2024-05-31"]  # Sunday 31 March: Monday 1 April
+    assert days("monthly", 30, date(2025, 2, 1), until=date(2025, 3, 31)) == ["2025-02-28", "2025-03-31"]
+
+
+def test_a_weekend_day_moves_to_the_next_monday():
+    """A day of the month on a Saturday or Sunday moves to the Monday after, also into the next month; weekly
+    contributions keep the weekday chosen."""
+    assert days("monthly", 10, date(2026, 1, 1), until=date(2026, 3, 10)) == [
+        "2026-01-12", "2026-02-10", "2026-03-10"]  # Saturday 10 January: Monday 12
+    assert days("monthly", 31, date(2026, 1, 1), until=date(2026, 3, 31)) == [
+        "2026-02-02", "2026-03-02", "2026-03-31"]  # Saturday 31 January, Saturday 28 February
+    assert days("yearly", 28, date(2026, 2, 1), until=date(2027, 3, 1)) == ["2026-03-02", "2027-03-01"]
+    # Not due until the Monday it moved to; the end applies to the day before it moved
+    assert days("monthly", 4, date(2026, 7, 1), until=date(2026, 7, 5)) == []
+    assert days("monthly", 4, date(2026, 7, 1), end=date(2026, 7, 4), until=date(2026, 7, 6)) == ["2026-07-06"]
+    assert days("weekly", 6, date(2026, 6, 1), until=date(2026, 6, 14)) == ["2026-06-06", "2026-06-13"]
 
 
 def test_a_period_whose_day_is_before_the_start_is_skipped():
     """Starting after the chosen day skips that period; quarterly and yearly keep counting from the start's month."""
-    assert days("monthly", 5, date(2026, 2, 20)) == ["2026-03-05", "2026-04-05", "2026-05-05", "2026-06-05"]
+    assert days("monthly", 5, date(2026, 2, 20)) == ["2026-03-05", "2026-04-06", "2026-05-05", "2026-06-05"]
     assert days("quarterly", 5, date(2026, 2, 20), until=date(2027, 3, 1)) == ["2026-05-05", "2026-08-05",
                                                                                 "2026-11-05", "2027-02-05"]
     assert days("quarterly", 5, date(2026, 2, 5), until=date(2026, 6, 1)) == ["2026-02-05", "2026-05-05"]
     assert days("yearly", 29, date(2024, 2, 1), until=date(2026, 12, 31)) == ["2024-02-29", "2025-02-28",
-                                                                               "2026-02-28"]
+                                                                               "2026-03-02"]
 
 
 def test_weekly_falls_on_the_chosen_weekday():
@@ -45,7 +59,7 @@ def test_weekly_falls_on_the_chosen_weekday():
 
 def test_nothing_after_the_end_or_today():
     """The end is included; nothing after it, nor after `until` (the user's today)."""
-    assert days("monthly", 10, date(2026, 1, 1), end=date(2026, 3, 10)) == ["2026-01-10", "2026-02-10", "2026-03-10"]
+    assert days("monthly", 10, date(2026, 1, 1), end=date(2026, 3, 10)) == ["2026-01-12", "2026-02-10", "2026-03-10"]
     assert days("monthly", 20, date(2026, 6, 1)) == []  # 20 June is after today
     assert days("monthly", 1, date(2027, 1, 1)) == []
 
@@ -67,8 +81,8 @@ def test_a_schedule_in_the_past_creates_every_contribution_due(client, today):
     assert s | {"id": 0} == {"id": 0, "account_id": fund["id"], "amount": 1000000, "frequency": "monthly", "day": 5,
                              "start": "2026-01-01", "end": None, "note": "Monthly"}
     made = client.get("/api/contributions").json()
-    assert [c["date"] for c in made] == ["2026-01-05", "2026-02-05", "2026-03-05", "2026-04-05", "2026-05-05",
-                                         "2026-06-05"]
+    assert [c["date"] for c in made] == ["2026-01-05", "2026-02-05", "2026-03-05", "2026-04-06", "2026-05-05",
+                                         "2026-06-05"]  # Sunday 5 April: Monday 6
     assert {(c["amount"], c["note"], c["schedule_id"]) for c in made} == {(1000000, "Monthly", s["id"])}
     # Reading again creates nothing more
     assert len(client.get("/api/contributions").json()) == 6
@@ -97,7 +111,7 @@ def test_editing_a_schedule_regenerates_all_its_contributions(client, today):
     assert r.status_code == 200
     made = client.get("/api/contributions").json()
     assert [(c["date"], c["amount"], c["note"]) for c in made if c["schedule_id"]] == [
-        ("2026-02-28", 2000000, None), ("2026-05-31", 2000000, None)]
+        ("2026-03-02", 2000000, None), ("2026-06-01", 2000000, None)]  # both on a weekend: the Monday after
     assert [c["id"] for c in made if not c["schedule_id"]] == [manual["id"]]
 
 

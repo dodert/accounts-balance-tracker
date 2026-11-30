@@ -24,7 +24,8 @@ def occurrences(frequency: Frequency, day: int, start: date, end: date | None, u
     """The days a schedule makes a contribution, from `start` to `end` and `until` (all included), oldest first.
     Weekly: every `day` of the week (1 = Monday). Otherwise every 1, 3 or 12 months counted from the start's month,
     on day `day` of the month or the month's last day when it is shorter; a period whose day is before the start is
-    skipped (start on 20 February, day 5, quarterly: 5 May first)."""
+    skipped (start on 20 February, day 5, quarterly: 5 May first). A day of the month that falls on a Saturday or
+    Sunday moves to the next Monday, as a bank does (the start and end apply to the day before it moved)."""
     last = min(end, until) if end else until
     if frequency == Frequency.weekly:
         current = start + timedelta(days=(day - 1 - start.weekday()) % 7)
@@ -41,8 +42,16 @@ def occurrences(frequency: Frequency, day: int, start: date, end: date | None, u
         if current > last:
             return
         if current >= start:
+            current = next_weekday(current)
+            if current > until:  # moved past today: not due yet
+                return
             yield current
         k += 1
+
+
+def next_weekday(day: date) -> date:
+    """The day itself from Monday to Friday; a Saturday or Sunday moves to the next Monday."""
+    return day + timedelta(days=7 - day.weekday()) if day.weekday() >= 5 else day
 
 
 def due(schedule: ContributionSchedule, until: date) -> list[date]:

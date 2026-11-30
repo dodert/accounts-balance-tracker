@@ -119,7 +119,7 @@ def test_recurring_contributions_in_an_encrypted_database(setup, monkeypatch):
     r = ana.post(f"/api/accounts/{fund['id']}/schedules",
                  json={"amount": 1000000, "frequency": "monthly", "day": 10, "start": "2026-01-01"})
     assert r.status_code == 201, r.text
-    assert [c["date"] for c in ana.get("/api/contributions").json()] == ["2026-01-10", "2026-02-10", "2026-03-10"]
+    assert [c["date"] for c in ana.get("/api/contributions").json()] == ["2026-01-12", "2026-02-10", "2026-03-10"]
     monkeypatch.setattr(clock, "today", lambda: date(2026, 4, 10))
     assert len(ana.get("/api/accounts").json()) == 1
     assert [c["date"] for c in ana.get("/api/contributions").json()][-1] == "2026-04-10"

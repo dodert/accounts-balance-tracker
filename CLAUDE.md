@@ -134,7 +134,8 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
   until fixed, its gain starts at the first contribution. Not for accounts with `available_from` (granted shares).
 - **Recurring contributions** (#208): `ContributionSchedule` (`contribution_schedules`), several per investment-like
   account; weekly (weekday chosen, 1 = Monday), monthly, quarterly or yearly (day 1-31, the last day in shorter months;
-  months counted from the start's month; a period whose day is before the start is skipped); positive amounts only;
+  months counted from the start's month; a period whose day is before the start is skipped; a day of the month on a Saturday/Sunday moves to the next
+  Monday, start/end apply to the day before it moved; weekly keeps its weekday); positive amounts only;
   end included. Each occurrence is a normal `Contribution` linked by `schedule_id` (🔁 in the UI), made lazily up to
   the user's today by `recurring.materialize_due` when accounts or contributions are read (no background job: the
   encrypted DBs open only in the user's requests). Editing a schedule regenerates all its contributions (past ones

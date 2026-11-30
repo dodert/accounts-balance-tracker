@@ -187,7 +187,7 @@ def test_a_recurring_contribution_makes_its_contributions_and_changes_them_all(p
     rows = page.locator("#contributions-table tbody tr")
     assert rows.count() == 3
     assert [r.locator("td").first.text_content().strip() for r in rows.all()] == [
-        "🔁 31 Mar 2026", "🔁 28 Feb 2026", "🔁 31 Jan 2026"]  # newest first; February's last day
+        "🔁 31 Mar 2026", "🔁 2 Mar 2026", "🔁 2 Feb 2026"]  # newest first; 31 Jan and 28 Feb are Saturdays
     assert page.locator("#contributions-table [data-delete]").count() == 0
     # Editing it changes every contribution it made
     item.locator("[data-edit]").click()
