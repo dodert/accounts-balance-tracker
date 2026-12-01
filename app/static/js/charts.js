@@ -4,6 +4,7 @@ import { $, $$, esc, showError } from "./dom.js";
 import { addBalanceFrom } from "./dialogs.js";
 import { openDialog } from "./modal.js";
 import { axisLabels, changeCell, compactMoney, exactMoney, fmtDate, fmtPct, lockBadge, money, today, uncoveredBadge } from "./format.js";
+import { highlight, seriesMatches } from "./search.js";
 import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
 
 export const SERIES_SLOTS = 16; // categorical colours; past these they repeat (never grey)
@@ -151,7 +152,7 @@ export function accountSeries(h) {
     const contributed = contributionsUpTo([a.account_id], h, null);
     return {
       // In the converted chart, an account in another currency says which one
-      account_id: a.account_id, ids: [a.account_id], name: a.name, values: a.values, slot, archived: a.archived,
+      account_id: a.account_id, ids: [a.account_id], name: a.name, values: a.values, slot, archived: a.archived, institution: account?.institution ?? null,
       detail: [account?.institution, a.currency && a.currency !== h.currency ? a.currency : ""].filter(Boolean).join(" · "),
       available_from: account?.available_from ?? null,
       color: slotColor(slot),
@@ -182,7 +183,7 @@ export function institutionSeries(h) {
     const start = day ? firsts.filter((a) => a.startDay === day).reduce((sum, a) => sum + a.start, 0) : firstValue(values);
     const slot = i + 1;
     return {
-      account_id: `i:${key}`, ids: members.map((a) => a.account_id), name: key || t("chart.no_institution"), values, slot, start, startDay: day ?? null,
+      account_id: `i:${key}`, ids: members.map((a) => a.account_id), name: key || t("chart.no_institution"), institution: key || null, values, slot, start, startDay: day ?? null,
       detail: t(members.length === 1 ? "chart.one_account" : "chart.n_accounts", { n: members.length }),
       archived: members.every((a) => a.archived),
       color: slotColor(slot),
@@ -191,8 +192,15 @@ export function institutionSeries(h) {
 }
 
 export const chartSeries = (h) => (state.group === "institution" ? institutionSeries(h) : accountSeries(h));
-// The series name, with its institution (or its number of accounts) after it
-export const seriesName = (s) => esc(s.name) + (s.detail ? ` <span class="detail">· ${esc(s.detail)}</span>` : "");
+// The series name, with its institution (or its number of accounts) after it. An account's name and institution, and
+// an institution's name, mark the part that matches the accounts search (#210); the total and other lines don't.
+export function seriesName(s) {
+  const group = typeof s.account_id === "string";
+  const name = s.ids && (!group || s.institution) ? highlight(s.name) : esc(s.name);
+  const inst = !group && s.institution && s.detail?.startsWith(s.institution);
+  const detail = inst ? highlight(s.institution) + esc(s.detail.slice(s.institution.length)) : esc(s.detail);
+  return name + (s.detail ? ` <span class="detail">· ${detail}</span>` : "");
+}
 
 // Change since the start in % (0 at the start); null where there is no value or the start is 0
 export const pctSeries = (s) => ({
@@ -404,8 +412,8 @@ export function drawChart(box, opts) {
     m.line = svg("line", { x1: xm, x2: xm, y1: pad.top, y2: height - pad.bottom, class: "milestone-line", style: `stroke: ${m.color}` }, root);
     svg("path", { d: `M${xm - 4},${pad.top - 7}L${xm + 4},${pad.top - 7}L${xm},${pad.top - 1}Z`, style: `fill: ${m.color}` }, root);
   }
-  // Total last, so it is drawn over the accounts
-  const order = series.toSorted((a, b) => Number(!!a.total) - Number(!!b.total));
+  // Total last, so it is drawn over the accounts; lines dimmed by the accounts search under the others (#210)
+  const order = series.toSorted((a, b) => Number(!!a.total) - Number(!!b.total) || Number(!b.dim) - Number(!a.dim));
   order.forEach((s, n) => {
     // A series with its own `steps` ([day, value] points, #211) is drawn through them instead of the chart's dates
     const pts = s.steps ? s.steps.map(([day, v]) => [x(Date.parse(`${day}T00:00:00Z`)), y(v)])
@@ -422,9 +430,9 @@ export function drawChart(box, opts) {
       const base = y(Math.max(y0, Math.min(ref ? ref.value : 0, y1)));
       svg("path", { d: `${d}L${last[0]},${base}L${first[0]},${base}Z`, class: "area", style: `fill: ${s.color}` }, root);
     }
-    svg("path", { d, class: `line${s.total ? " total" : ""}${s.dashed ? " dashed" : ""}`, style: `stroke: ${s.color}` }, root);
+    svg("path", { d, class: `line${s.total ? " total" : ""}${s.dashed ? " dashed" : ""}${s.dim ? " dim" : ""}`, style: `stroke: ${s.color}` }, root);
     if (times.length <= 24 && !s.noDots) {
-      for (const p of pts) if (p) svg("circle", { cx: p[0], cy: p[1], r: opts.small ? 3 : 4, class: "dot", style: `fill: ${s.color}` }, root);
+      for (const p of pts) if (p) svg("circle", { cx: p[0], cy: p[1], r: opts.small ? 3 : 4, class: `dot${s.dim ? " dim" : ""}`, style: `fill: ${s.color}` }, root);
     }
   });
   // Hover: crosshair on the nearest date, tooltip with every series on it
@@ -550,7 +558,8 @@ export function renderBlock(h, el) {
   if (state.mode === "percent") {
     // Every account and the total on one axis: % change since each one's own first balance
     grid.hidden = true;
-    const series = [...accounts, total].map(pctSeries).filter((s) => s.values.some((v) => v !== null));
+    // While searching the accounts, the lines of those that don't match are dimmed (#210)
+    const series = [...accounts, total].map((s) => ({ ...pctSeries(s), dim: !seriesMatches(s) })).filter((s) => s.values.some((v) => v !== null));
     const drawn = drawChart(box, {
       dates: h.dates, series, height: big, ref: { value: 0, label: t("chart.start_pct") }, trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), total.values, total.start),
       milestones: milestonesFor(h.accounts.map((a) => a.account_id)),
@@ -558,7 +567,7 @@ export function renderBlock(h, el) {
       tooltip: (idx, rows) => rows.map((s) => ttRow(s, fmtPct(s.values[idx]), esc(money(s.amounts[idx], cur)))).join(""),
     });
     el.legend.innerHTML = series.map((s) =>
-      `<span class="legend-item${s.total ? " legend-total" : ""}"><span class="swatch" style="background: ${s.color}"></span>${seriesName(s)}</span>`).join("") +
+      `<span class="legend-item${s.total ? " legend-total" : ""}${s.dim ? " dim" : ""}"><span class="swatch" style="background: ${s.color}"></span>${seriesName(s)}</span>`).join("") +
       lineLegend(extraLines(drawn));
   } else {
     // The total on its own chart, then one small chart per account with its own scale and start
@@ -586,7 +595,8 @@ export function renderBlock(h, el) {
     const kinds = { start: false, marker: false, milestones: false, contributed: false };
     for (const a of accounts) {
       const card = document.createElement("div");
-      card.className = "mini";
+      // While searching the accounts, the cards of those that don't match are dimmed, like their rows (#210)
+      card.className = seriesMatches(a) ? "mini" : "mini dim";
       // One account (not an institution's group): a balance can be added from its card (#171)
       const one = typeof a.account_id === "number";
       const add = one ? `<button type="button" class="icon mini-add" title="${esc(t("chart.add_balance"))}" aria-label="${esc(t("chart.add_balance"))}: ${esc(a.name)}">＋</button>` : "";
