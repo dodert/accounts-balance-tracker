@@ -28,7 +28,7 @@ class Auth:
         self.username = username
         self.password = password
         self.enabled = bool(username)
-        self._key = hmac.new(self._secret(data_dir), password.encode(), hashlib.sha256).digest() if self.enabled else b""
+        self._key = hashlib.pbkdf2_hmac("sha256", password.encode(), self._secret(data_dir), 600_000, dklen=32) if self.enabled else b""
         self._revoked_path = data_dir / ".revoked_sessions"
         self._revoked = self._load_revoked() if self.enabled else {}
 
