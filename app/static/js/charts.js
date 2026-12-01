@@ -412,7 +412,7 @@ export function drawChart(box, opts) {
       : s.values.map((v, i) => (v === null ? null : [x(times[i]), y(v)]));
     let d = "", pen = false;
     for (const p of pts) {
-      if (!p) { pen = false; continue; }
+      if (!p) { if (!s.joinNulls) pen = false; continue; } // joinNulls: a date with no value doesn't break the line
       d += `${pen ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
       pen = true;
     }
@@ -694,18 +694,26 @@ function fromStart(a, h) {
   return [{ ...a, values }, { ...h, dates, total, available }];
 }
 
-// A contribution made after the chart's last date (up to today, not a future one) extends the account's chart to it,
-// so the contributed line shows it (#211); the balances have no value there.
-function withLateContributions(a, h) {
-  const last = contributionsOf(a, h)?.findLast((c) => c.date <= today())?.date;
-  if (!last || !h.dates.length || last <= h.dates.at(-1) || a.values.every((v) => v === null)) return [a, h];
-  const more = (list) => list && [...list, null];
-  return [{ ...a, values: more(a.values) }, { ...h, dates: [...h.dates, last], total: more(h.total), available: more(h.available) }];
+// Every contribution date from the account's first value up to today (not a future one) becomes a date of its chart,
+// so hovering stops on it as on a balance (#211); one after the chart's last date extends the chart to it. The
+// balances have no value on those dates (their line joins over them).
+function withContributionDates(a, h) {
+  const firstAt = a.values.findIndex((v) => v !== null);
+  if (firstAt < 0) return [a, h];
+  const have = new Set(h.dates), until = today();
+  const extra = [...new Set((contributionsOf(a, h) ?? []).map((c) => c.date))]
+    .filter((day) => day > h.dates[firstAt] && day <= until && !have.has(day));
+  if (!extra.length) return [a, h];
+  const dates = [...h.dates, ...extra].sort();
+  const at = new Map(h.dates.map((day, n) => [day, n]));
+  const spread = (list) => list && dates.map((day) => (at.has(day) ? list[at.get(day)] : null));
+  return [{ ...a, values: spread(a.values), joinNulls: true }, { ...h, dates, total: spread(h.total), available: spread(h.available) }];
 }
 
 // Returns which kinds of line it drew (drawChart's, plus `contributed`)
 export function drawAccountChart(box, account, history, small) {
-  const [a, h] = withLateContributions(...fromStart(account, history));
+  const [shown, own] = fromStart(account, history);
+  const [a, h] = withContributionDates(shown, own);
   const cur = h.currency;
   const amount = small ? compactMoney(a.start, cur) : money(a.start, cur);
   // With contributions: what was put in so far, dashed in the account's colour, and the gain in the tooltip
@@ -713,7 +721,7 @@ export function drawAccountChart(box, account, history, small) {
   const series = contributed ? [a, { name: t("chart.contributed"), values: contributed, steps: contributedSteps(a, h), color: a.color, dashed: true, noDots: true, contributed: true }] : [a];
   const drawn = drawChart(box, {
     dates: h.dates, series, height: small ? 130 : Math.max(240, Math.min(420, window.innerHeight - 260)), small, label: a.name,
-    trend: backgroundTrend(h, a.ids ?? [], a.values, a.start, a.startDay),
+    trend: backgroundTrend(own, a.ids ?? [], shown.values, a.start, a.startDay), // on the balances' own dates
     milestones: milestonesFor(a.ids ?? []),
     area: !small, ref: a.start !== null ? { value: a.start, label: t("chart.start", { amount }) } : null,
     marker: a.available_from ? { date: a.available_from, label: `🔓 ${small ? "" : t("chart.available") + " "}${fmtDate(a.available_from, { day: "numeric", month: "short", year: "2-digit" })}` } : null,

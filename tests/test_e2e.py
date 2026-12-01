@@ -167,7 +167,7 @@ def test_contributions_show_next_to_the_value(page):
 
 
 def test_the_contributed_line_steps_on_each_contribution_date(page):
-    """The dashed contributed line steps on each contribution's own date, also between balances and after the last."""
+    """The contributed line steps on each contribution's date, also between balances and after the last; hover stops there."""
     euro = 10000
     fund = page.request.post("/api/accounts", data={"name": "Fund", "type": "investment"}).json()
     for day, amount in (("2026-01-01", 1000), ("2026-03-01", 1500)):
@@ -198,6 +198,12 @@ def test_the_contributed_line_steps_on_each_contribution_date(page):
     assert len(xs) == 6 and xs[0] < xs[1] == xs[2] < xs[3] == xs[4] == xs[5], xs
     solid = [float(n) for n in re.findall(r"[ML]([\d.]+),", mini.locator("svg path.line:not(.dashed)").get_attribute("d"))]
     assert xs[-1] > solid[-1]  # the chart goes on to the last contribution
+    # Hovering stops on a contribution's date too, with what was contributed by then
+    box = mini.locator("svg").bounding_box()
+    mini.locator("svg").hover(position={"x": xs[1], "y": box["height"] / 2})
+    tip = page.locator("#tooltip")
+    tip.filter(has_text="1 Feb 2026").wait_for()
+    assert "€1,300.00" in tip.text_content() and "Gain" not in tip.text_content(), tip.text_content()
 
 
 def test_a_recurring_contribution_makes_its_contributions_and_changes_them_all(page):
