@@ -3,7 +3,7 @@ import { api, localDate } from "./api.js";
 import { $, $$, esc, showError } from "./dom.js";
 import { addBalanceFrom } from "./dialogs.js";
 import { openDialog } from "./modal.js";
-import { axisLabels, changeCell, compactMoney, exactMoney, fmtDate, fmtPct, lockBadge, money, uncoveredBadge } from "./format.js";
+import { axisLabels, changeCell, compactMoney, exactMoney, fmtDate, fmtPct, lockBadge, money, today, uncoveredBadge } from "./format.js";
 import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
 
 export const SERIES_SLOTS = 16; // categorical colours; past these they repeat (never grey)
@@ -29,22 +29,49 @@ export const milestoneTip = (m) => `
   ${m.account ? `<div class="tt-ms-where">${esc(milestoneWhere(m))}</div>` : ""}`;
 export const SVG_NS = "http://www.w3.org/2000/svg";
 
-// What was contributed to a series' accounts by each of the chart's dates (the sum of their contributions up to
-// that day), null where the series has no value. null when there is nothing to draw: every account of the series
-// needs contributions, in the chart's currency (an account converted from another currency has none to compare).
-export function contributedValues(a, h) {
+// The contributions to a series' accounts, oldest first (as the API sends them). null when there is nothing to draw:
+// every account of the series needs contributions, in the chart's currency (an account converted from another
+// currency has none to compare).
+function contributionsOf(a, h) {
   const ids = a.ids ?? [];
   if (!ids.length) return null;
   for (const id of ids) {
     const account = state.accounts.find((x) => x.id === id);
     if (account?.currency !== h.currency || !state.contributions.some((c) => c.account_id === id)) return null;
   }
-  const list = state.contributions.filter((c) => ids.includes(c.account_id)); // oldest first, as the API sends them
+  return state.contributions.filter((c) => ids.includes(c.account_id));
+}
+
+// What was contributed to a series' accounts by each of the chart's dates (the sum of their contributions up to
+// that day), null before the series' first value; null when there is nothing to draw (contributionsOf).
+export function contributedValues(a, h) {
+  const list = contributionsOf(a, h);
+  if (!list) return null;
+  const firstAt = a.values.findIndex((v) => v !== null);
   let i = 0, sum = 0;
   return h.dates.map((day, n) => {
     while (i < list.length && list[i].date <= day) sum += list[i++].amount;
-    return a.values[n] === null ? null : sum;
+    return firstAt < 0 || n < firstAt ? null : sum;
   });
+}
+
+// The contributed line as steps (#211), independent of the balances: flat between contributions, up (or down) on
+// each contribution's own date, from the series' first value to the chart's last date. [[day, amount], ...]
+export function contributedSteps(a, h) {
+  const list = contributionsOf(a, h);
+  const firstAt = a.values.findIndex((v) => v !== null);
+  if (!list || firstAt < 0) return null;
+  const from = h.dates[firstAt], to = h.dates.at(-1);
+  let i = 0, sum = 0;
+  while (i < list.length && list[i].date <= from) sum += list[i++].amount;
+  const steps = [[from, sum]];
+  for (; i < list.length && list[i].date <= to; i++) {
+    steps.push([list[i].date, sum]);
+    sum += list[i].amount;
+    steps.push([list[i].date, sum]);
+  }
+  steps.push([to, sum]);
+  return steps;
 }
 // "Gain: ▲ +1.200 € (+8,5 %)": the value minus what was contributed, and that in % of what was contributed
 export const gainText = (value, contributed, currency) =>
@@ -309,7 +336,7 @@ export function drawChart(box, opts) {
   const height = opts.height;
   const pad = { top: 12, right: 12, bottom: 24, left: 64 };
   const times = dates.map((d) => Date.parse(`${d}T00:00:00Z`));
-  const values = series.flatMap((s) => s.values).filter((v) => v !== null);
+  const values = series.flatMap((s) => s.steps?.map(([, v]) => v) ?? s.values).filter((v) => v !== null);
   if (ref) values.push(ref.value);
   if (!values.length) return null;
   const drawn = { start: false, marker: false, milestones: false };
@@ -380,10 +407,12 @@ export function drawChart(box, opts) {
   // Total last, so it is drawn over the accounts
   const order = series.toSorted((a, b) => Number(!!a.total) - Number(!!b.total));
   order.forEach((s, n) => {
-    const pts = s.values.map((v, i) => (v === null ? null : [x(times[i]), y(v)]));
+    // A series with its own `steps` ([day, value] points, #211) is drawn through them instead of the chart's dates
+    const pts = s.steps ? s.steps.map(([day, v]) => [x(Date.parse(`${day}T00:00:00Z`)), y(v)])
+      : s.values.map((v, i) => (v === null ? null : [x(times[i]), y(v)]));
     let d = "", pen = false;
     for (const p of pts) {
-      if (!p) { pen = false; continue; }
+      if (!p) { if (!s.joinNulls) pen = false; continue; } // joinNulls: a date with no value doesn't break the line
       d += `${pen ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`;
       pen = true;
     }
@@ -665,17 +694,34 @@ function fromStart(a, h) {
   return [{ ...a, values }, { ...h, dates, total, available }];
 }
 
+// Every contribution date from the account's first value up to today (not a future one) becomes a date of its chart,
+// so hovering stops on it as on a balance (#211); one after the chart's last date extends the chart to it. The
+// balances have no value on those dates (their line joins over them).
+function withContributionDates(a, h) {
+  const firstAt = a.values.findIndex((v) => v !== null);
+  if (firstAt < 0) return [a, h];
+  const have = new Set(h.dates), until = today();
+  const extra = [...new Set((contributionsOf(a, h) ?? []).map((c) => c.date))]
+    .filter((day) => day > h.dates[firstAt] && day <= until && !have.has(day));
+  if (!extra.length) return [a, h];
+  const dates = [...h.dates, ...extra].sort();
+  const at = new Map(h.dates.map((day, n) => [day, n]));
+  const spread = (list) => list && dates.map((day) => (at.has(day) ? list[at.get(day)] : null));
+  return [{ ...a, values: spread(a.values), joinNulls: true }, { ...h, dates, total: spread(h.total), available: spread(h.available) }];
+}
+
 // Returns which kinds of line it drew (drawChart's, plus `contributed`)
 export function drawAccountChart(box, account, history, small) {
-  const [a, h] = fromStart(account, history);
+  const [shown, own] = fromStart(account, history);
+  const [a, h] = withContributionDates(shown, own);
   const cur = h.currency;
   const amount = small ? compactMoney(a.start, cur) : money(a.start, cur);
   // With contributions: what was put in so far, dashed in the account's colour, and the gain in the tooltip
   const contributed = contributedValues(a, h);
-  const series = contributed ? [a, { name: t("chart.contributed"), values: contributed, color: a.color, dashed: true, noDots: true, contributed: true }] : [a];
+  const series = contributed ? [a, { name: t("chart.contributed"), values: contributed, steps: contributedSteps(a, h), color: a.color, dashed: true, noDots: true, contributed: true }] : [a];
   const drawn = drawChart(box, {
     dates: h.dates, series, height: small ? 130 : Math.max(240, Math.min(420, window.innerHeight - 260)), small, label: a.name,
-    trend: backgroundTrend(h, a.ids ?? [], a.values, a.start, a.startDay),
+    trend: backgroundTrend(own, a.ids ?? [], shown.values, a.start, a.startDay), // on the balances' own dates
     milestones: milestonesFor(a.ids ?? []),
     area: !small, ref: a.start !== null ? { value: a.start, label: t("chart.start", { amount }) } : null,
     marker: a.available_from ? { date: a.available_from, label: `🔓 ${small ? "" : t("chart.available") + " "}${fmtDate(a.available_from, { day: "numeric", month: "short", year: "2-digit" })}` } : null,
