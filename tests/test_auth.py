@@ -280,7 +280,12 @@ def test_security_headers(tmp_path):
     assert "<script>" not in client.get("/login").text
     # FastAPI's interactive docs need their CDN and inline script
     client.post("/login", data={"username": "admin", "password": "s3cret"})
-    assert "https://cdn.jsdelivr.net" in client.get("/docs").headers["content-security-policy"]
+    docs_res = client.get("/docs")
+    csp = docs_res.headers["content-security-policy"]
+    directives = [d.strip() for d in csp.split(";") if d.strip()]
+    script_src = next((d for d in directives if d.startswith("script-src ")), "")
+    script_sources = script_src.split()[1:] if script_src else []
+    assert "https://cdn.jsdelivr.net" in script_sources
 
 
 def test_the_api_docs_are_off_by_default(tmp_path):
