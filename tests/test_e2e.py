@@ -490,6 +490,47 @@ def test_demo_mode_with_charts(page):
     page.locator("#empty").wait_for()
 
 
+def test_the_accounts_search_dims_the_charts_of_accounts_that_dont_match(page):
+    """Searching the accounts dims the small charts, % lines and groups that don't match and marks the match; Esc restores them."""
+    open_app(page)
+    page.click("#demo-try")
+    page.wait_for_selector("#multiples .mini")
+    total_paths = page.locator("#chart svg path.line.total").count()
+    page.fill("#account-search", "northwind")
+    fund = page.locator("#multiples .mini", has_text="Index fund")
+    page.wait_for_selector("#multiples .mini.dim")
+    assert "dim" not in fund.get_attribute("class")
+    assert fund.locator(".mini-head mark").first.text_content() == "Northwind"
+    assert "dim" in page.locator("#multiples .mini", has_text="Savings").get_attribute("class")
+    # The total chart doesn't change
+    assert page.locator("#chart svg path.line.dim").count() == 0
+    assert page.locator("#chart svg path.line.total").count() == total_paths
+    # The maximized chart marks the match in its head too
+    fund.locator(".mini-max").click()
+    page.wait_for_selector("#chart-dlg[open] #chart-dlg-head mark")
+    page.keyboard.press("Escape")
+    # % view: the other lines and their legend entries are dimmed, the total isn't
+    page.click("#chart-panel .views button[data-mode=percent]")
+    page.wait_for_selector("#chart svg path.line.dim")
+    assert page.locator("#chart svg path.line.total.dim").count() == 0
+    assert page.locator("#chart-legend .legend-item.dim", has_text="Savings").count() == 1
+    assert page.locator("#chart-legend .legend-item:not(.dim) mark", has_text="Northwind").count() > 0
+    # Grouped by institution: the group matches by its institution, or by one of its accounts
+    page.click("#chart-panel .views button[data-mode=amounts]")
+    page.select_option("#chart-group", "institution")
+    page.wait_for_selector("#multiples .mini.dim")
+    assert page.locator("#multiples .mini:not(.dim) .mini-name mark", has_text="Northwind").count() == 1
+    page.fill("#account-search", "bitcoin")
+    page.wait_for_function("() => !document.querySelector('#multiples .mini:not(.dim) .mini-name mark')")
+    assert page.locator("#multiples .mini:not(.dim)").count() == 1
+    assert "Coinvault" in page.locator("#multiples .mini:not(.dim)").text_content()
+    # Esc clears the search: every chart as before
+    page.focus("#account-search")
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => !document.querySelector('#multiples .mini.dim, #chart mark, #multiples mark')")
+    assert page.locator("#accounts-table tbody tr.dim").count() == 0
+
+
 def test_change_the_language(page):
     """Choosing Spanish in the settings translates the page."""
     open_app(page)

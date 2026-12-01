@@ -1,9 +1,10 @@
 // The accounts list, with its search.
 import { api } from "./api.js";
-import { accountSinceCell } from "./charts.js";
+import { accountSinceCell, renderChart } from "./charts.js";
 import { openAccount } from "./dialogs.js";
 import { $, $$, esc } from "./dom.js";
 import { changeCell, exactMoney, fmtDate, lockBadge, uncoveredBadge } from "./format.js";
+import { accountMatches, highlight, searchTerm } from "./search.js";
 import { state } from "./state.js";
 
 // --- Accounts ---
@@ -26,37 +27,15 @@ export async function loadAccounts() {
   renderAccounts();
 }
 
-// Search in the accounts list: rows that do not match are dimmed, not hidden, and the charts do not
-// change. Case and accent insensitive ("ahorro" finds "Ahorro", "inversion" finds "Inversión").
-export const fold = (c) => c.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-export const searchTerm = () => fold($("#account-search").value.trim());
-
-// The text, escaped, with the part that matches the search marked
-export function highlight(text) {
-  const term = searchTerm();
-  if (!term || !text) return esc(text);
-  const chars = [...text];
-  const folded = chars.map(fold);
-  const flat = folded.join("");
-  const at = flat.indexOf(term);
-  if (at < 0) return esc(text);
-  // Map the match in the folded text back to the original characters
-  let pos = 0, start = -1, end = chars.length;
-  for (let i = 0; i < chars.length; i++) {
-    if (start < 0 && pos + folded[i].length > at) start = i;
-    pos += folded[i].length;
-    if (pos >= at + term.length) { end = i + 1; break; }
-  }
-  return esc(chars.slice(0, start).join("")) + `<mark>${esc(chars.slice(start, end).join(""))}</mark>` + esc(chars.slice(end).join(""));
-}
-
+// Search in the accounts list (search.js): rows that do not match are dimmed, not hidden; the per-account charts
+// follow it the same way (#210).
 export function applySearch() {
   const term = searchTerm();
   const rows = $$("#accounts-table tbody tr[data-id]");
   let hits = 0;
   for (const row of rows) {
     const a = state.accounts.find((x) => x.id === Number(row.dataset.id));
-    const match = !term || [a.name, a.institution, t(`type.${a.type}`)].some((v) => v && fold(v).includes(term));
+    const match = accountMatches(a, term);
     row.classList.toggle("dim", !match);
     hits += match ? 1 : 0;
   }
@@ -83,9 +62,16 @@ export function renderAccounts() {
 export function initAccounts() {
   document.addEventListener("abt-history", renderAccounts);
   $("#show-archived").addEventListener("change", renderAccounts);
-  $("#account-search").addEventListener("input", renderAccounts);
+  // The charts are drawn again from the data already loaded (nothing is fetched), once per frame at most
+  let frame = 0;
+  const search = () => {
+    renderAccounts();
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(renderChart);
+  };
+  $("#account-search").addEventListener("input", search);
   $("#account-search").addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.target.value = ""; renderAccounts(); }
+    if (e.key === "Escape" && e.target.value) { e.target.value = ""; search(); }
   });
   $("#accounts-table tbody").addEventListener("click", (e) => {
     const row = e.target.closest("tr[data-id]");
