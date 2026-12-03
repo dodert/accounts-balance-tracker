@@ -425,18 +425,27 @@ def test_the_chart_tooltip_shows_above_the_maximized_chart(page):
 
 
 def test_import_a_csv(page):
-    """A CSV imported from its dialog says what it added and the accounts appear."""
+    """A CSV is previewed account by account, and only the ticked accounts are imported (#221)."""
     open_app(page)
     page.click("#data-menu .menu-btn")
     page.click("#csv-import-btn")
-    csv = b"account,institution,date,amount\nCurrent,Bank,2026-01-31,100\nCurrent,Bank,2026-02-28,120\n"
+    csv = (b"account,institution,date,amount\nCurrent,Bank,2026-01-31,100\nCurrent,Bank,2026-02-28,120\n"
+           b"Skipped,,2026-01-31,5\n")
     page.set_input_files("#csv-form input[name=file]", files=[{"name": "b.csv", "mimeType": "text/csv", "buffer": csv}])
+    assert page.locator("#csv-submit").text_content() == "Preview"
+    page.click("#csv-form button[type=submit]")
+    rows = page.locator("#csv-preview tbody tr")
+    rows.first.wait_for()
+    assert rows.count() == 2 and "Balances: 2" in rows.nth(0).text_content() and "new" in rows.nth(0).text_content()
+    rows.nth(1).locator("input[type=checkbox]").uncheck()
+    assert page.locator("#csv-submit").text_content() == "Import"
     page.click("#csv-form button[type=submit]")
     result = page.locator("#csv-result")
     result.wait_for()
-    assert "1" in result.text_content() and "2" in result.text_content()
+    assert "Accounts created: 1" in result.text_content() and "Balances added: 2" in result.text_content()
     page.keyboard.press("Escape")
     page.locator("#accounts-table tbody tr", has_text="Current").wait_for()
+    assert page.locator("#accounts-table tbody tr", has_text="Skipped").count() == 0
 
 
 def test_a_demo_the_server_forgot_reloads_out_of_demo_mode(page, request):
@@ -627,7 +636,9 @@ def test_csv_import_states_the_decimal_separator(page):
         page.select_option("#csv-decimal", decimal)
         data = csv.replace(b"Comma", name.encode())
         page.set_input_files("#csv-form input[name=file]", files=[{"name": "b.csv", "mimeType": "text/csv", "buffer": data}])
-        page.click("#csv-form button[type=submit]")
+        page.click("#csv-form button[type=submit]")  # preview
+        page.locator("#csv-preview tbody tr").first.wait_for()
+        page.click("#csv-form button[type=submit]")  # import
         page.locator("#csv-result").wait_for()
         page.keyboard.press("Escape")
         page.locator("#accounts-table tbody tr", has_text=name).locator("td", has_text=shown).first.wait_for()

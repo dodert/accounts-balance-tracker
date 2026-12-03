@@ -454,29 +454,60 @@ export function initDialogs() {
     }
   });
 
-  // CSV import
+  // CSV import (#221): a preview of the file's accounts first, then only the chosen ones replace their balances
+  const csvStage = (previewed) => {
+    $("#csv-preview").hidden = !previewed;
+    $("#csv-submit").textContent = t(previewed ? "csv.import" : "csv.preview");
+    if (!previewed) $("#csv-preview").innerHTML = "";
+  };
   $("#csv-import-btn").addEventListener("click", () => {
     $("#csv-form").reset();
     $("#csv-result").hidden = true;
+    csvStage(false);
     // The decimal separator is stated, never guessed: the regional format's, which the user can change here
     $("#csv-decimal").value = decimalMark();
     $("#csv-decimal-hint").textContent = t("csv.decimal_hint", { locale: fmtLocale() });
     openDialog($("#csv-dlg"));
   });
+  // Another file or separator: preview it again
+  for (const field of ["#csv-form input[name=file]", "#csv-decimal"]) {
+    $(field).addEventListener("change", () => { csvStage(false); $("#csv-result").hidden = true; });
+  }
+
+  const range = (n, first, last) => (n ? t("csv.balances_range", { count: n, first: fmtDate(first), last: fmtDate(last) }) : t("csv.no_balances"));
 
   $("#csv-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const out = $("#csv-result");
+    const body = new FormData(e.target);
+    out.hidden = true;
     try {
-      const body = new FormData(e.target);
+      if ($("#csv-preview").hidden) {
+        body.set("preview", "true");
+        const r = await api("/api/import/csv", { method: "POST", body });
+        $("#csv-preview").innerHTML = `<table class="data"><thead><tr><th></th><th>${esc(t("csv.col_account"))}</th>
+          <th>${esc(t("csv.col_now"))}</th><th>${esc(t("csv.col_file"))}</th></tr></thead><tbody>${r.accounts.map((a) => `<tr>
+          <td><input type="checkbox" name="csv-account" value="${a.number}" checked aria-label="${esc(a.name)}"></td>
+          <td>${esc(a.name)}${a.institution ? ` <span class="hint">${esc(a.institution)}</span>` : ""}
+            ${a.new ? `<span class="badge">${esc(t("csv.new"))}</span>` : ""}</td>
+          <td>${esc(a.new ? "" : range(a.balances_now, a.first_now, a.last_now))}</td>
+          <td>${esc(range(a.balances_in_file, a.first_in_file, a.last_in_file))}</td></tr>`).join("")}</tbody></table>
+          <p class="hint">${esc(t("csv.choose"))}</p>`;
+        csvStage(true);
+        return;
+      }
+      const chosen = [...document.querySelectorAll("#csv-preview input[name=csv-account]:checked")].map((c) => c.value);
+      if (!chosen.length || !confirm(t("csv.confirm_replace"))) return;
+      body.set("accounts", chosen.join(","));
       const r = await api("/api/import/csv", { method: "POST", body });
-      out.textContent = [t("csv.result", { accounts: r.accounts_created, created: r.balances_created }),
-        ...duplicateLines(r), ...r.errors].join("\n");
+      out.textContent = t("csv.result", { accounts: r.accounts_created, replaced: r.accounts_replaced,
+        deleted: r.balances_deleted, created: r.balances_created });
+      csvStage(false);
+      markClean(e.target); // the file was used
       await refresh();
     } catch (err) {
       out.textContent = err.message;
     }
-    markClean(e.target); // the file was used, whatever the result
     out.hidden = false;
   });
   // A download sends no headers: the user's date goes in the link, for the file name

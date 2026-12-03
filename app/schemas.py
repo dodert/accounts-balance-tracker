@@ -303,13 +303,31 @@ class HistoryOut(BaseModel):
     rates: dict[str, float] = {}           # today's rate of each converted currency (for the contributions, #148)
 
 
+class CsvAccountPreview(BaseModel):
+    """An account of a CSV file, before importing it (#221): what it has now and what the file brings."""
+    number: int  # its order in the file: what `accounts` names when importing
+    name: str
+    institution: str | None
+    account_id: int | None  # None: it will be created
+    new: bool
+    balances_now: int
+    first_now: Date | None
+    last_now: Date | None
+    balances_in_file: int
+    first_in_file: Date
+    last_in_file: Date
+
+
+class CsvPreviewOut(BaseModel):
+    accounts: list[CsvAccountPreview]
+
+
 class CsvImportOut(BaseModel):
     accounts_created: int
+    # Accounts already there whose balances were all replaced by the file's (#221)
+    accounts_replaced: int
+    balances_deleted: int
     balances_created: int
-    # Balances already recorded for that account and date: not imported (never overwritten), listed (the first ones)
-    duplicates_count: int
-    duplicates: list[str]
-    errors: list[str]
 
 
 class JsonImportOut(BaseModel):
