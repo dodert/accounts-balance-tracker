@@ -71,7 +71,14 @@
           <option value="12" data-i18n="range.1y">1 year</option>
           <option value="6" data-i18n="range.6m">6 months</option>
           <option value="3" data-i18n="range.3m">3 months</option>
+          <option value="custom" data-i18n="range.custom">Dates…</option>
         </select>
+        <span id="chart-zoom" class="chart-zoom" data-i18n-title="chart.zoom_hint" title="Drag on a chart to zoom into those dates" hidden>
+          <input type="date" id="zoom-from" data-i18n-aria-label="chart.zoom_from" aria-label="From">
+          <span aria-hidden="true">–</span>
+          <input type="date" id="zoom-to" data-i18n-aria-label="chart.zoom_to" aria-label="To">
+          <button type="button" id="zoom-reset" class="icon" data-i18n-title="chart.zoom_reset" title="Show everything" data-i18n-aria-label="chart.zoom_reset" aria-label="Show everything">✕</button>
+        </span>
       </div>
       <h3 id="chart-cur-head" class="chart-cur-head" hidden></h3>
       <p id="chart-loading" class="hint chart-loading" role="status" data-i18n="chart.loading_rates" hidden>Getting today's exchange rates…</p>

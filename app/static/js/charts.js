@@ -82,8 +82,29 @@ export const gainText = (value, contributed, currency) =>
 
 export function sinceDate() {
   const months = $("#chart-range").value;
-  if (months === "all") return null;
+  if (months === "all" || months === "custom") return null;
   return localDate(monthsBefore(new Date(), Number(months))); // local, like today(): toISOString() would give the UTC date
+}
+
+// The custom dates (#223): a zoom on the charts, { from, to } (either may be null: open on that side), or null.
+// Only what is drawn changes: the history loaded is the whole one, as with "All", so the background, the start,
+// "since the start", the gain and the totals are the same as without it.
+export function zoomView() {
+  if ($("#chart-range").value !== "custom") return null;
+  let from = $("#zoom-from").value || null, to = $("#zoom-to").value || null;
+  if (from && to && from > to) [from, to] = [to, from];
+  return from || to ? { from, to } : null;
+}
+export const inView = (day, view) => !view || ((!view.from || day >= view.from) && (!view.to || day <= view.to));
+
+// Zoom into these dates: the custom range, with the whole history (loaded again when a preset was shown)
+export function zoomTo(from, to) {
+  const range = $("#chart-range"), loaded = range.value === "all" || range.value === "custom";
+  range.value = "custom";
+  $("#zoom-from").value = from ?? "";
+  $("#zoom-to").value = to ?? "";
+  $("#chart-zoom").hidden = false;
+  return loaded ? renderChart() : loadHistory();
 }
 
 // The same day `months` months before `date`, or the last day of that month when it is shorter
@@ -105,7 +126,10 @@ export function extent(values) {
   return [min, max];
 }
 
+let loads = 0; // only the newest loadHistory() draws: an older one answered late (another range chosen) is dropped
+
 export async function loadHistory() {
+  const load = ++loads;
   const since = sinceDate();
   const own = (c) => api(`/api/history?currency=${encodeURIComponent(c)}${since ? `&since=${since}` : ""}`);
   if (state.currency === CONVERTED) {
@@ -120,6 +144,7 @@ export async function loadHistory() {
       clearTimeout(timer);
       loading.hidden = true;
     }
+    if (load !== loads) return;
     state.histories = [{ ...h, isConverted: true }];
     state.ownHistories = owns;
     renderChart();
@@ -128,6 +153,7 @@ export async function loadHistory() {
   const currencies = state.currency === ALL_CURRENCIES ? state.currencies : state.currency ? [state.currency] : [];
   const others = state.currencies.filter((c) => !currencies.includes(c));
   const [shown, rest] = await Promise.all([Promise.all(currencies.map(own)), Promise.all(others.map(own))]);
+  if (load !== loads) return;
   state.histories = shown;
   state.ownHistories = [...shown, ...rest]; // every currency, for the accounts list (#154)
   renderChart();
@@ -304,6 +330,8 @@ export function niceTicks(min, max, count = 5) {
   return ticks;
 }
 
+let clipCount = 0; // unique ids of the clip paths of zoomed charts
+
 export function svg(tag, attrs = {}, parent) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -344,8 +372,33 @@ export function drawChart(box, opts) {
   const height = opts.height;
   const pad = { top: 12, right: 12, bottom: 24, left: 64 };
   const times = dates.map((d) => Date.parse(`${d}T00:00:00Z`));
-  const values = series.flatMap((s) => s.steps?.map(([, v]) => v) ?? s.values).filter((v) => v !== null);
-  if (ref) values.push(ref.value);
+  // The custom dates (#223, opts.view): only the dates in them are drawn and fit the scale; the lines go on to the
+  // edges (clipped). The trend and the start are the caller's, from the whole history.
+  const view = opts.view ?? null;
+  const lo = view?.from ? dates.findIndex((d) => d >= view.from) : 0;
+  const hi = view?.to ? dates.findLastIndex((d) => d <= view.to) : dates.length - 1;
+  if (view && (lo < 0 || hi < lo)) {
+    box.insertAdjacentHTML("beforeend", `<p class="hint chart-empty">${esc(t("chart.zoom_empty"))}</p>`);
+    return null;
+  }
+  const day = (d) => Date.parse(`${d}T00:00:00Z`);
+  let t0 = times[0], t1 = times[times.length - 1];
+  if (view) {
+    t0 = Math.min(Math.max(view.from ? day(view.from) : t0, t0), times[lo]);
+    t1 = Math.max(Math.min(view.to ? day(view.to) : t1, t1), times[hi]);
+  }
+  const shown = (s) => {
+    if (!s.steps) return s.values.slice(lo, hi + 1);
+    // The steps inside the dates, and the one the line comes from on the left
+    const before = s.steps.findLast(([d]) => day(d) < t0);
+    return [before, ...s.steps.filter(([d]) => day(d) >= t0 && day(d) <= t1)].filter(Boolean).map(([, v]) => v);
+  };
+  const values = series.flatMap(shown).filter((v) => v !== null && v !== undefined);
+  if (!values.length && view) {
+    box.insertAdjacentHTML("beforeend", `<p class="hint chart-empty">${esc(t("chart.zoom_empty"))}</p>`);
+    return null;
+  }
+  if (ref && !view) values.push(ref.value); // zoomed in, the start line shows only when it falls in the scale
   if (!values.length) return null;
   const drawn = { start: false, marker: false, milestones: false };
   const ticks = niceTicks(...extent(values), opts.small ? 3 : 5);
@@ -353,7 +406,6 @@ export function drawChart(box, opts) {
   // Room for the longest axis label (about 6.5px a character at 11px), e.g. "5,4 mil US$"
   pad.left = Math.max(pad.left, Math.ceil(Math.max(...labels.map((l) => String(l).length)) * 6.5) + 12);
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
-  const t0 = times[0], t1 = times[times.length - 1];
   const x = (time) => pad.left + (t1 === t0 ? (width - pad.left - pad.right) / 2 : ((time - t0) / (t1 - t0)) * (width - pad.left - pad.right));
   const y = (v) => pad.top + (1 - (v - y0) / (y1 - y0)) * (height - pad.top - pad.bottom);
 
@@ -369,12 +421,13 @@ export function drawChart(box, opts) {
     svg("line", { x1: pad.left, x2: width - pad.right, y1: y(tick), y2: y(tick), class: "grid" }, root);
     svg("text", { x: pad.left - 8, y: y(tick), class: "axis", "text-anchor": "end", "dominant-baseline": "middle" }, root).textContent = labels[i];
   });
-  const labelCount = Math.min(times.length, Math.max(2, Math.floor((width - pad.left) / (opts.small ? 90 : 110))));
+  const labelCount = Math.min(hi - lo + 1, Math.max(2, Math.floor((width - pad.left) / (opts.small ? 90 : 110))));
   // Labels evenly spread in time (dates can be unevenly spaced), never closer than `gap` px nor repeated
-  const gap = opts.small ? 70 : 80, nearest = (time) => times.reduce((best, tm, i) => (Math.abs(tm - time) < Math.abs(times[best] - time) ? i : best), 0);
+  const gap = opts.small ? 70 : 80;
+  const nearest = (time) => { let best = lo; for (let i = lo; i <= hi; i++) if (Math.abs(times[i] - time) < Math.abs(times[best] - time)) best = i; return best; };
   const picked = [];
   for (let i = 0; i < labelCount; i++) {
-    const idx = labelCount === 1 ? 0 : nearest(t0 + ((t1 - t0) * i) / (labelCount - 1));
+    const idx = labelCount === 1 ? lo : nearest(t0 + ((t1 - t0) * i) / (labelCount - 1));
     const prev = picked[picked.length - 1];
     if (prev !== undefined && (x(times[idx]) - x(times[prev]) < gap || fmtDate(dates[idx], { month: "short", year: "2-digit" }) === fmtDate(dates[prev], { month: "short", year: "2-digit" }))) {
       if (i === labelCount - 1 && picked.length > 1) picked[picked.length - 1] = idx; // keep the last date
@@ -383,10 +436,10 @@ export function drawChart(box, opts) {
     picked.push(idx);
   }
   for (const idx of picked) {
-    const anchor = times.length === 1 ? "middle" : idx === 0 ? "start" : idx === times.length - 1 ? "end" : "middle";
+    const anchor = hi === lo ? "middle" : x(times[idx]) - pad.left < 30 ? "start" : width - pad.right - x(times[idx]) < 30 ? "end" : "middle";
     svg("text", { x: x(times[idx]), y: height - 6, class: "axis", "text-anchor": anchor }, root).textContent = fmtDate(dates[idx], { month: "short", year: "2-digit" });
   }
-  if (ref) {
+  if (ref && ref.value >= y0 && ref.value <= y1) {
     const ys = y(ref.value);
     svg("line", { x1: pad.left, x2: width - pad.right, y1: ys, y2: ys, class: "start-line" }, root);
     drawn.start = true;
@@ -412,6 +465,13 @@ export function drawChart(box, opts) {
     m.line = svg("line", { x1: xm, x2: xm, y1: pad.top, y2: height - pad.bottom, class: "milestone-line", style: `stroke: ${m.color}` }, root);
     svg("path", { d: `M${xm - 4},${pad.top - 7}L${xm + 4},${pad.top - 7}L${xm},${pad.top - 1}Z`, style: `fill: ${m.color}` }, root);
   }
+  // Zoomed in, the lines (and their areas) are clipped to the plot: they go on beyond the dates shown
+  let layer = root;
+  if (view) {
+    const id = `zoom-clip-${++clipCount}`;
+    svg("rect", { x: pad.left, y: pad.top, width: width - pad.left - pad.right, height: height - pad.top - pad.bottom }, svg("clipPath", { id }, svg("defs", {}, root)));
+    layer = svg("g", { "clip-path": `url(#${id})` }, root);
+  }
   // Total last, so it is drawn over the accounts; lines dimmed by the accounts search under the others (#210)
   const order = series.toSorted((a, b) => Number(!!a.total) - Number(!!b.total) || Number(!b.dim) - Number(!a.dim));
   order.forEach((s, n) => {
@@ -428,17 +488,53 @@ export function drawChart(box, opts) {
     if (opts.area && s === series[0]) {
       const first = pts.find(Boolean), last = pts.findLast(Boolean);
       const base = y(Math.max(y0, Math.min(ref ? ref.value : 0, y1)));
-      svg("path", { d: `${d}L${last[0]},${base}L${first[0]},${base}Z`, class: "area", style: `fill: ${s.color}` }, root);
+      svg("path", { d: `${d}L${last[0]},${base}L${first[0]},${base}Z`, class: "area", style: `fill: ${s.color}` }, layer);
     }
-    svg("path", { d, class: `line${s.total ? " total" : ""}${s.dashed ? " dashed" : ""}${s.dim ? " dim" : ""}`, style: `stroke: ${s.color}` }, root);
-    if (times.length <= 24 && !s.noDots) {
-      for (const p of pts) if (p) svg("circle", { cx: p[0], cy: p[1], r: opts.small ? 3 : 4, class: `dot${s.dim ? " dim" : ""}`, style: `fill: ${s.color}` }, root);
+    svg("path", { d, class: `line${s.total ? " total" : ""}${s.dashed ? " dashed" : ""}${s.dim ? " dim" : ""}`, style: `stroke: ${s.color}` }, layer);
+    if (hi - lo < 24 && !s.noDots) {
+      for (const p of pts.slice(lo, hi + 1)) if (p) svg("circle", { cx: p[0], cy: p[1], r: opts.small ? 3 : 4, class: `dot${s.dim ? " dim" : ""}`, style: `fill: ${s.color}` }, layer);
     }
   });
   // Hover: crosshair on the nearest date, tooltip with every series on it
   const cross = svg("line", { y1: pad.top, y2: height - pad.bottom, class: "crosshair", visibility: "hidden" }, root);
   const marks = series.map((s) => svg("circle", { r: 5, class: "hover-dot", style: `fill: ${s.color}`, visibility: "hidden" }, root));
   const hit = svg("rect", { x: pad.left, y: 0, width: width - pad.left - pad.right, height, fill: "transparent" }, root);
+  // Drag with the mouse across a chart to zoom into those dates (#223)
+  let dragFrom = null, sel = null;
+  const toX = (e) => { const rect = root.getBoundingClientRect(); return Math.max(pad.left, Math.min(width - pad.right, ((e.clientX - rect.left) / rect.width) * width)); };
+  const dayAt = (px) => new Date(t0 + ((px - pad.left) / (width - pad.left - pad.right)) * (t1 - t0)).toISOString().slice(0, 10);
+  if (opts.onZoom && t1 > t0) {
+    hit.style.cursor = "crosshair";
+    hit.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      dragFrom = toX(e);
+      hit.setPointerCapture(e.pointerId);
+      sel = svg("rect", { x: dragFrom, y: pad.top, width: 0, height: height - pad.top - pad.bottom, class: "zoom-sel" }, root);
+      root.insertBefore(sel, hit);
+    });
+    hit.addEventListener("pointermove", (e) => {
+      if (dragFrom === null) return;
+      const px = toX(e);
+      sel.setAttribute("x", Math.min(px, dragFrom));
+      sel.setAttribute("width", Math.abs(px - dragFrom));
+      cross.setAttribute("visibility", "hidden");
+      marks.forEach((m) => m.setAttribute("visibility", "hidden"));
+      hideTooltip();
+    });
+    const end = (e, apply) => {
+      if (dragFrom === null) return;
+      const a = dragFrom, b = toX(e);
+      dragFrom = null;
+      sel.remove();
+      // A click (or a few pixels) is not a zoom
+      if (apply && Math.abs(b - a) * (root.getBoundingClientRect().width / width) >= 8) {
+        const from = dayAt(Math.min(a, b)), to = dayAt(Math.max(a, b));
+        if (from < to) opts.onZoom(from, to);
+      }
+    };
+    hit.addEventListener("pointerup", (e) => end(e, true));
+    hit.addEventListener("pointercancel", (e) => end(e, false));
+  }
   hit.addEventListener("pointerleave", () => {
     cross.setAttribute("visibility", "hidden");
     marks.forEach((m) => m.setAttribute("visibility", "hidden"));
@@ -446,6 +542,7 @@ export function drawChart(box, opts) {
     hideTooltip();
   });
   hit.addEventListener("pointermove", (e) => {
+    if (dragFrom !== null) return; // zooming: no tooltip
     const rect = root.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * width;
     // On a milestone line (within 6 screen pixels): only that milestone, with its amount, account and institution
@@ -458,8 +555,8 @@ export function drawChart(box, opts) {
       placeTooltip(e);
       return;
     }
-    let idx = 0;
-    times.forEach((time, i) => { if (Math.abs(x(time) - px) < Math.abs(x(times[idx]) - px)) idx = i; });
+    let idx = lo;
+    for (let i = lo; i <= hi; i++) if (Math.abs(x(times[i]) - px) < Math.abs(x(times[idx]) - px)) idx = i;
     const cx = x(times[idx]);
     cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
     series.forEach((s, i) => {
@@ -505,6 +602,9 @@ export const ttRow = (s, value, sub = "") =>
   `<div class="tt-row${s.total ? " tt-total" : ""}"><span class="swatch${s.dashed ? " dashed-swatch" : ""}" style="${s.dashed ? `border-top-color: ${s.color}` : `background: ${s.color}`}"></span><span class="tt-name">${seriesName(s)}</span><span class="tt-value">${esc(value)}</span></div>` +
   (sub ? `<div class="tt-since">${sub}</div>` : "");
 export const sinceText = (s, v, currency) => (s.start !== null && s.start !== undefined ? `${changeCell(v, s.start, currency, true)} ${esc(t("chart.since_start"))}` : "");
+
+// The custom dates of the balances' charts and dragging to zoom into them (not on the mortgages' chart)
+const zoomOpts = () => ({ view: zoomView(), onZoom: (from, to) => zoomTo(from, to)?.catch?.(showError) });
 
 // One block of charts per currency shown: the first in the panel's own elements, the others below it
 export function renderChart() {
@@ -561,7 +661,7 @@ export function renderBlock(h, el) {
     // While searching the accounts, the lines of those that don't match are dimmed (#210)
     const series = [...accounts, total].map((s) => ({ ...pctSeries(s), dim: !seriesMatches(s) })).filter((s) => s.values.some((v) => v !== null));
     const drawn = drawChart(box, {
-      dates: h.dates, series, height: big, ref: { value: 0, label: t("chart.start_pct") }, trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), total.values, total.start),
+      dates: h.dates, series, height: big, ref: { value: 0, label: t("chart.start_pct") }, ...zoomOpts(), trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), total.values, total.start),
       milestones: milestonesFor(h.accounts.map((a) => a.account_id)),
       axis: (ticks) => ticks.map((v) => fmtPct(v, 0)),
       tooltip: (idx, rows) => rows.map((s) => ttRow(s, fmtPct(s.values[idx]), esc(money(s.amounts[idx], cur)))).join(""),
@@ -578,7 +678,7 @@ export function renderBlock(h, el) {
     const main = locked ? { name: t("chart.available"), values: h.available, color: "var(--total)", total: true, start: h.first_available ?? summary?.first_available ?? firstValue(h.available) } : total;
     const withLocked = { ...total, name: t("chart.with_locked"), color: "var(--muted)", total: false, dashed: true };
     const drawn = drawChart(box, {
-      dates: h.dates, series: locked ? [main, withLocked] : [total], height: big, area: true, trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), main.values, main.start),
+      dates: h.dates, series: locked ? [main, withLocked] : [total], height: big, area: true, ...zoomOpts(), trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), main.values, main.start),
       milestones: milestonesFor(h.accounts.map((a) => a.account_id)),
       ref: main.start !== null ? { value: main.start, label: t("chart.start", { amount: money(main.start, cur) }) } : null,
       axis: (ticks) => axisLabels(ticks, cur),
@@ -616,12 +716,13 @@ export function renderBlock(h, el) {
     }
   }
 
-  // The amounts as a table: total and every account
+  // The amounts as a table: total and every account, on the custom dates when zoomed in (#223)
+  const view = zoomView();
   const cols = h.available.some((v, i) => v !== h.total[i])
     ? [{ name: t("chart.available"), values: h.available }, { name: t("chart.with_locked"), values: h.total }, ...accounts]
     : [total, ...accounts];
   el.table.innerHTML = `<thead><tr><th>${esc(t("update.date"))}</th>${cols.map((s) => `<th class="num">${esc(s.name)}${s.detail ? `<span class="sub">${esc(s.detail)}</span>` : ""}</th>`).join("")}</tr></thead><tbody>` +
-    h.dates.map((d, i) => `<tr><td>${esc(fmtDate(d))}</td>${cols.map((s) => `<td class="num">${esc(money(s.values[i], cur))}</td>`).join("")}</tr>`).reverse().join("") + "</tbody>";
+    h.dates.map((d, i) => (inView(d, view) ? `<tr><td>${esc(fmtDate(d))}</td>${cols.map((s) => `<td class="num">${esc(money(s.values[i], cur))}</td>`).join("")}</tr>` : "")).reverse().join("") + "</tbody>";
 }
 
 // Name, last balance and change since the start of an account (small card and maximized chart)
@@ -730,7 +831,7 @@ export function drawAccountChart(box, account, history, small) {
   const contributed = contributedValues(a, h);
   const series = contributed ? [a, { name: t("chart.contributed"), values: contributed, steps: contributedSteps(a, h), color: a.color, dashed: true, noDots: true, contributed: true }] : [a];
   const drawn = drawChart(box, {
-    dates: h.dates, series, height: small ? 130 : Math.max(240, Math.min(420, window.innerHeight - 260)), small, label: a.name,
+    dates: h.dates, series, height: small ? 130 : Math.max(240, Math.min(420, window.innerHeight - 260)), small, label: a.name, ...zoomOpts(),
     trend: backgroundTrend(own, a.ids ?? [], shown.values, a.start, a.startDay), // on the balances' own dates
     milestones: milestonesFor(a.ids ?? []),
     area: !small, ref: a.start !== null ? { value: a.start, label: t("chart.start", { amount }) } : null,
@@ -772,7 +873,23 @@ export function initCharts() {
     renderChart();
   }));
   $("#chart-currency").addEventListener("change", (e) => { state.currency = e.target.value; loadHistory().catch(showError); });
-  $("#chart-range").addEventListener("change", () => loadHistory().catch(showError));
+  $("#chart-range").addEventListener("change", (e) => {
+    const custom = e.target.value === "custom";
+    $("#chart-zoom").hidden = !custom;
+    // The custom dates start as the dates shown so far
+    const dates = state.histories[0]?.dates ?? [];
+    if (custom && !$("#zoom-from").value && !$("#zoom-to").value && dates.length) {
+      $("#zoom-from").value = dates[0];
+      $("#zoom-to").value = dates.at(-1);
+    }
+    loadHistory().catch(showError);
+  });
+  for (const input of ["#zoom-from", "#zoom-to"]) $(input).addEventListener("change", () => renderChart());
+  $("#zoom-reset").addEventListener("click", () => {
+    $("#chart-range").value = "all";
+    $("#chart-zoom").hidden = true;
+    loadHistory().catch(showError);
+  });
   $("#chart-group").value = state.group;
   $("#chart-group").addEventListener("change", (e) => {
     state.group = e.target.value;

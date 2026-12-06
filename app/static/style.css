@@ -131,6 +131,9 @@ button.icon { padding: .1rem .45rem; font-size: .8rem; }
 .chart { width: 100%; min-height: 120px; }
 .chart svg { display: block; max-width: 100%; height: auto; touch-action: pan-y; }
 .chart-empty { padding: 2rem 0; text-align: center; }
+.chart-zoom { display: inline-flex; align-items: center; gap: .25rem; }
+.chart-zoom input[type="date"] { width: auto; }
+.chart .zoom-sel { fill: var(--accent); opacity: .15; pointer-events: none; }
 .chart .grid { stroke: var(--grid); stroke-width: 1; }
 /* Background by trend (#104): a light tint, so lines and labels stay readable */
 .chart .trend-bg { opacity: .1; }

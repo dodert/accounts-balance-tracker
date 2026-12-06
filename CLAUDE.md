@@ -148,6 +148,9 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
 - **What's new** (#205): `CHANGELOG.md` (release-please) is copied into the image and parsed by `app/changelog.py`;
   the last version seen and "show it on its own" live in the user's `app_settings` (like the tour). The first visit
   only marks the current version as seen.
+- **Date zoom** (#223): "Dates…" in the range selector (or dragging on a chart) only crops what is drawn
+  (`drawChart`'s `view`, clipped lines, the scale fits the dates shown) and the table rows; the history loaded is the
+  whole one, so colours, start, "since the start", gain and totals are the same as with "All". Not on the mortgages chart.
 - **Mobile app**: parked. A sync would need UUIDs, `updated_at` with soft deletes and `/api/sync` in every database.
 
 ## Project rules

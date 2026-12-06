@@ -490,6 +490,70 @@ def test_demo_mode_with_charts(page):
     page.locator("#empty").wait_for()
 
 
+def test_a_date_range_zooms_the_charts_without_changing_what_they_compute(page):
+    """Custom dates zoom every chart and the table, but the colours, "since the start" and the list stay the same (#223)."""
+    from datetime import date, timedelta
+    open_app(page)
+    page.click("#demo-try")
+    page.wait_for_selector("#multiples .mini .trend-bg")
+    page.evaluate("window.drawn = 0; document.addEventListener('abt-history', () => window.drawn++)")
+
+    def drawn_after(action):
+        """Run the action, then wait until the charts are drawn again."""
+        count = page.evaluate("window.drawn")
+        action()
+        page.wait_for_function("n => window.drawn > n", arg=count)
+
+    def computed():
+        """What the zoom must not change: each card's background and head, the total's background and the list."""
+        cards = page.locator("#multiples .mini")
+        return (
+            [cards.nth(i).locator(".trend-bg").get_attribute("class") for i in range(cards.count())],
+            [cards.nth(i).locator(".mini-sub").first.inner_text() for i in range(cards.count())],
+            page.locator("#chart > svg .trend-bg").get_attribute("class"),
+            page.locator("#accounts-table tbody").inner_text(),
+        )
+
+    before = computed()
+    rows = "document.querySelectorAll('#chart-table tbody tr').length"
+    all_rows = page.evaluate(rows)
+    today = date.today()
+    start, end = (today - timedelta(days=300)).isoformat(), (today - timedelta(days=200)).isoformat()
+    drawn_after(lambda: page.select_option("#chart-range", "custom"))
+    assert page.locator("#chart-zoom").is_visible()
+    page.fill("#zoom-from", start)
+    page.fill("#zoom-to", end)
+    drawn_after(lambda: page.locator("#zoom-to").dispatch_event("change"))
+    page.wait_for_selector("#chart svg [clip-path]")
+    assert computed() == before
+    assert 0 < page.evaluate(rows) < all_rows  # the table only has the dates in the range
+    # Dragging across the total's chart zooms into those dates
+    box = page.locator("#chart > svg").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2, steps=5)
+    drawn_after(page.mouse.up)
+    assert page.input_value("#zoom-from") > start and page.input_value("#zoom-to") < end
+    assert computed() == before
+    # From a preset range, dragging switches to the dates with the whole history
+    drawn_after(lambda: page.click("#zoom-reset"))
+    assert page.locator("#chart-zoom").is_hidden() and page.input_value("#chart-range") == "all"
+    drawn_after(lambda: page.select_option("#chart-range", "12"))
+    box = page.locator("#chart > svg").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] / 2, steps=5)
+    page.mouse.up()
+    page.wait_for_selector("#chart svg [clip-path]")
+    assert page.input_value("#chart-range") == "custom"
+    assert computed() == before
+    # Dates with no balances say so
+    page.fill("#zoom-from", "1990-01-01")
+    page.fill("#zoom-to", "1990-12-31")
+    page.locator("#zoom-to").dispatch_event("change")
+    page.locator("#chart .chart-empty").wait_for()
+
+
 def test_the_accounts_search_dims_the_charts_of_accounts_that_dont_match(page):
     """Searching the accounts dims the small charts, % lines and groups that don't match and marks the match; Esc restores them."""
     open_app(page)
