@@ -1,7 +1,7 @@
 -c requirements.txt
 -r requirements.in
 pytest>=9.2.0
-httpx2>=2.16.2
-playwright>=1.65.2
+httpx2>=2.17.1
+playwright>=1.65.3
 ruff>=0.17.6
 pip-audit>=2.9.0
