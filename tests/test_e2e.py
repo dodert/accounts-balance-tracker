@@ -671,7 +671,9 @@ def test_the_dates_follow_the_time_zone_chosen_in_the_settings(page):
     page.click("#settings-btn")
     page.locator("#tz-select option[value='Pacific/Kiritimati']").wait_for(state="attached")
     page.select_option("#tz-select", "Pacific/Kiritimati")  # UTC+14
-    with page.expect_request(lambda r: "/api/" in r.url) as sent:
+    # Requests still in flight from loading the page or opening the settings carry the old date (#230)
+    page.wait_for_load_state("networkidle")
+    with page.expect_request(lambda r: r.url.endswith("/api/summary")) as sent:  # sent by saving the settings
         page.click("#settings-form button[type=submit]")
     assert sent.value.headers.get("x-local-date") == datetime.now(ZoneInfo("Pacific/Kiritimati")).date().isoformat()
     page.locator("#tz-badge", has_text="Pacific/Kiritimati").wait_for()  # shown next to the title
