@@ -506,31 +506,30 @@ export function drawChart(box, opts) {
   const cross = svg("line", { y1: pad.top, y2: height - pad.bottom, class: "crosshair", visibility: "hidden" }, root);
   const marks = series.map((s) => svg("circle", { r: 5, class: "hover-dot", style: `fill: ${s.color}`, visibility: "hidden" }, root));
   const hit = svg("rect", { x: pad.left, y: 0, width: width - pad.left - pad.right, height, fill: "transparent" }, root);
-  // Drag with the mouse across a chart to zoom into those dates (#223)
+  // Drag with the mouse across a chart to zoom into those dates (#223). It can start on the axes too, and the mouse can
+  // leave the chart (or the window) while dragging: the selection stops at the plot's edges, so dragging past an end
+  // selects up to that end. Escape cancels it.
   let dragFrom = null, sel = null;
   const toX = (e) => { const rect = root.getBoundingClientRect(); return Math.max(pad.left, Math.min(width - pad.right, ((e.clientX - rect.left) / rect.width) * width)); };
   const dayAt = (px) => new Date(t0 + ((px - pad.left) / (width - pad.left - pad.right)) * (t1 - t0)).toISOString().slice(0, 10);
   if (opts.onZoom && t1 > t0) {
-    hit.style.cursor = "crosshair";
-    hit.addEventListener("pointerdown", (e) => {
-      if (e.pointerType !== "mouse" || e.button !== 0) return;
-      dragFrom = toX(e);
-      hit.setPointerCapture(e.pointerId);
-      sel = svg("rect", { x: dragFrom, y: pad.top, width: 0, height: height - pad.top - pad.bottom, class: "zoom-sel" }, root);
-      root.insertBefore(sel, hit);
-    });
-    hit.addEventListener("pointermove", (e) => {
-      if (dragFrom === null) return;
+    root.classList.add("zoomable");
+    const move = (e) => {
       const px = toX(e);
       sel.setAttribute("x", Math.min(px, dragFrom));
       sel.setAttribute("width", Math.abs(px - dragFrom));
       cross.setAttribute("visibility", "hidden");
       marks.forEach((m) => m.setAttribute("visibility", "hidden"));
       hideTooltip();
-    });
+    };
     const end = (e, apply) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("blur", cancel);
       if (dragFrom === null) return;
-      const a = dragFrom, b = toX(e);
+      const a = dragFrom, b = e && "clientX" in e ? toX(e) : a;
       dragFrom = null;
       sel.remove();
       // A click (or a few pixels) is not a zoom
@@ -539,8 +538,21 @@ export function drawChart(box, opts) {
         if (from < to) opts.onZoom(from, to);
       }
     };
-    hit.addEventListener("pointerup", (e) => end(e, true));
-    hit.addEventListener("pointercancel", (e) => end(e, false));
+    const up = (e) => end(e, true);
+    const cancel = () => end(null, false);
+    const escape = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
+    root.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse" || e.button !== 0 || dragFrom !== null) return;
+      e.preventDefault(); // no text selection while dragging
+      dragFrom = toX(e);
+      sel = svg("rect", { x: dragFrom, y: pad.top, width: 0, height: height - pad.top - pad.bottom, class: "zoom-sel" }, root);
+      root.insertBefore(sel, hit);
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+      window.addEventListener("keydown", escape, true);
+      window.addEventListener("blur", cancel);
+    });
   }
   hit.addEventListener("pointerleave", () => {
     cross.setAttribute("visibility", "hidden");

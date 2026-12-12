@@ -534,6 +534,23 @@ def test_a_date_range_zooms_the_charts_without_changing_what_they_compute(page):
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2, steps=5)
     drawn_after(page.mouse.up)
     assert page.input_value("#zoom-from") > start and page.input_value("#zoom-to") < end
+    # Dragging from the axis past the chart's right edge, out of the window, selects up to both ends
+    shown_from, shown_to = page.input_value("#zoom-from"), page.input_value("#zoom-to")
+    box = page.locator("#chart > svg").bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] + 400, box["y"] - 200, steps=5)
+    drawn_after(page.mouse.up)
+    assert page.input_value("#zoom-from") == shown_from
+    assert page.input_value("#zoom-to") == shown_to
+    assert page.locator("#chart .zoom-sel").count() == 0
+    # Escape cancels a drag
+    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2, steps=3)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert page.locator("#chart .zoom-sel").count() == 0 and page.input_value("#zoom-to") == shown_to
     assert computed() == before
     # From a preset range, dragging switches to the dates with the whole history
     drawn_after(lambda: page.click("#zoom-reset"))
