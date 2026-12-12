@@ -1,9 +1,9 @@
 """Export and import of all the data as JSON: every account with all its fields, balances, milestones and
-contributions, recurring contributions, and the mortgages with their prepayments.
+contributions, recurring contributions, and the loans (mortgages and others) with their prepayments.
 
-Format (FORMAT_VERSION 4; versions 1 to 3 files are still read):
+Format (FORMAT_VERSION 5; versions 1 to 4 files are still read):
 
-    {"format": "accounts-balance-tracker", "version": 4, "exported_at": "...", "app_version": "...",
+    {"format": "accounts-balance-tracker", "version": 5, "exported_at": "...", "app_version": "...",
      "accounts": [{"name": "...", "type": "bank", "currency": "EUR", "institution": null,
                    "available_from": null, "notes": null, "archived": false,
                    "balances": [{"date": "2026-01-31", "amount": "1234.56", "note": null}],
@@ -11,14 +11,16 @@ Format (FORMAT_VERSION 4; versions 1 to 3 files are still read):
                    "contributions": [{"date": "2026-01-05", "amount": "500.00", "note": null}],
                    "recurring": [{"amount": "100.00", "frequency": "monthly", "day": 5, "start": "2026-01-01",
                                   "end": null, "note": null}]}],
-     "mortgages": [{"name": "...", "institution": null, "currency": "EUR", "principal": "150000.00",
-                    "rate": "2.95", "discount": "0.5", "term_months": 300, "first_payment": "2024-02-05",
+     "mortgages": [{"name": "...", "kind": "mortgage", "institution": null, "currency": "EUR", "principal": "150000.00",
+                    "rate": "2.95", "discount": "0.5", "apr": null, "term_months": 300,
+                    "account": {"name": "...", "institution": null}, "first_payment": "2024-02-05",
                     "payment_day": 5, "notes": null,
                     "prepayments": [{"date": "2025-06-10", "amount": "6000.00", "mode": "reduce_term",
                                      "fee": "0.00", "note": null}]}]}
 
-`contributions` came later (0.39.0), `mortgages` with version 3 (0.42.0) and `recurring` with version 4 (#208); a file
-without them imports as before. `contributions` has only the ones added by hand: the ones a recurring contribution
+`contributions` came later (0.39.0), `mortgages` with version 3 (0.42.0), `recurring` with version 4 (#208) and the
+loans' `kind`, `apr` and `account` (the account they are charged to, one of the file's accounts, or null) with version 5
+(#232); a file without them imports as before (a loan without `kind` is a mortgage). `contributions` has only the ones added by hand: the ones a recurring contribution
 made are made again from it when the file is imported (up to that day).
 
 Amounts are text, so they keep their exact decimals: up to 4 since version 2 (#120; version 1 had 2). Two ways to import:
@@ -49,6 +51,7 @@ from .models import (
     Contribution,
     ContributionSchedule,
     Frequency,
+    LoanKind,
     Milestone,
     Mortgage,
     Prepayment,
@@ -58,7 +61,7 @@ from .recurring import MAX_OCCURRENCES, occurrences, sync
 from .schemas import Currency, DecimalAmount, Name, Note, Notes, Rate, amount_text
 
 FORMAT = "accounts-balance-tracker"
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 MAX_LISTED = 200  # duplicates listed in the answer; the count is always the full one
 
 
@@ -131,13 +134,22 @@ class PrepaymentIn(_Item):
     note: Note | None = None
 
 
-class MortgageIn(_Item):
+class AccountRef(_Item):
+    """An account named by its name and institution, as in the file's `accounts`."""
     name: Name
     institution: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+
+
+class MortgageIn(_Item):
+    name: Name
+    kind: LoanKind = LoanKind.mortgage
+    institution: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+    account: AccountRef | None = None
     currency: Currency = "EUR"
     principal: DecimalAmount = Field(gt=0)
     rate: Rate
     discount: Rate = Decimal(0)
+    apr: Rate | None = None
     term_months: int = Field(ge=1, le=600)
     first_payment: date
     payment_day: int = Field(ge=1, le=31)
@@ -173,6 +185,8 @@ def export_json(db: Session, app_version: str = "") -> str:
                                    selectinload(Account.contributions), selectinload(Account.schedules)))
     mortgages = db.scalars(select(Mortgage).order_by(Mortgage.name, Mortgage.institution, Mortgage.id)
                            .options(selectinload(Mortgage.prepayments)))
+    names = {a.id: {"name": a.name, "institution": a.institution} for a in db.execute(
+        select(Account.id, Account.name, Account.institution))}
     data = {
         "format": FORMAT, "version": FORMAT_VERSION,
         "exported_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -191,8 +205,10 @@ def export_json(db: Session, app_version: str = "") -> str:
                           for r in a.schedules],
         } for a in accounts],
         "mortgages": [{
-            "name": m.name, "institution": m.institution, "currency": m.currency, "principal": _text(m.principal),
-            "rate": _rate(m.rate), "discount": _rate(m.discount), "term_months": m.term_months,
+            "name": m.name, "kind": m.kind.value, "institution": m.institution, "currency": m.currency,
+            "principal": _text(m.principal), "rate": _rate(m.rate), "discount": _rate(m.discount),
+            "apr": _rate(m.apr) if m.apr is not None else None, "term_months": m.term_months,
+            "account": names.get(m.account_id),
             "first_payment": m.first_payment.isoformat(), "payment_day": m.payment_day, "notes": m.notes,
             "prepayments": [{"date": p.date.isoformat(), "amount": _text(p.amount), "mode": p.mode.value,
                              "fee": _text(p.fee), "note": p.note} for p in m.prepayments],
@@ -242,12 +258,17 @@ def parse_backup(data: bytes) -> Backup:
             if next(islice(days, MAX_OCCURRENCES, None), None) is not None:
                 raise ValueError(f"Invalid file: a recurring contribution of '{_label(account.name, account.institution)}'"
                                  f" makes more than {MAX_OCCURRENCES} contributions")
+    accounts = {_key(a.name, a.institution) for a in backup.accounts}
     seen = set()
     for mortgage in backup.mortgages:
         key = _key(mortgage.name, mortgage.institution)
         if key in seen:
-            raise ValueError(f"Invalid file: the mortgage '{_label(mortgage.name, mortgage.institution)}' is there twice")
+            raise ValueError(f"Invalid file: the loan '{_label(mortgage.name, mortgage.institution)}' is there twice")
         seen.add(key)
+        ref = mortgage.account
+        if ref is not None and _key(ref.name, ref.institution) not in accounts:
+            raise ValueError(f"Invalid file: the loan '{_label(mortgage.name, mortgage.institution)}' is charged to "
+                             f"'{_label(ref.name, ref.institution)}', which isn't among the file's accounts")
     return backup
 
 
@@ -282,6 +303,7 @@ def import_json(db: Session, backup: Backup, replace: bool) -> dict:
         existing = {_key(a.name, a.institution): a for a in db.scalars(select(Account))}
         existing_mortgages = {_key(m.name, m.institution): m for m in db.scalars(select(Mortgage))}
 
+    account_ids: dict[tuple[str, str], int] = {}  # the file's accounts, in the database now
     for item in backup.accounts:
         label = _label(item.name, item.institution)
         account = existing.get(_key(item.name, item.institution))
@@ -302,6 +324,7 @@ def import_json(db: Session, backup: Backup, replace: bool) -> dict:
             if item.recurring and account.type not in INVESTMENT_TYPES:
                 raise ValueError(f"'{label}' already exists and isn't an investment, pension or crypto account: it "
                                  "can't have the file's recurring contributions")
+        account_ids[_key(item.name, item.institution)] = account.id
         for b in item.balances:
             if b.date in days:
                 duplicate(f"{label}: balance on {b.date.isoformat()}")
@@ -339,8 +362,9 @@ def import_json(db: Session, backup: Backup, replace: bool) -> dict:
         label = _label(item.name, item.institution)
         mortgage = existing_mortgages.get(_key(item.name, item.institution))
         if mortgage is None:
-            fields = item.model_dump(exclude={"prepayments"})
-            mortgage = Mortgage(**fields)
+            fields = item.model_dump(exclude={"prepayments", "account"})
+            ref = item.account
+            mortgage = Mortgage(**fields, account_id=ref and account_ids[_key(ref.name, ref.institution)])
             db.add(mortgage)
             db.flush()
             result["mortgages_created"] += 1

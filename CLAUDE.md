@@ -145,6 +145,12 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
 - **Mortgages** (#128, #130-#132): fixed rate only, French system; the schedule is computed by `app/mortgage.py`
   (never stored), installments paid automatically by date, no per-installment edits; the simulator is the stateless
   `POST /api/mortgages/{id}/simulate`. Not linked to a `loan` account and outside the totals (decided for now).
+- **Loans** (#232): mortgages are one `kind` of loan (`mortgage`, `personal`, `car`, `other`); the table, model,
+  API and JS keep the name "mortgage", only the UI says "Loans". Optional `apr` (TAE, informative, never used to
+  compute) and `account_id`, the account the installments are charged to (`ON DELETE SET NULL`), only a label for now:
+  no movements are recorded there and loans stay outside the totals. The term is stored as `term_months`; the API also
+  takes `last_payment` (the last installment's date) and returns it. JSON format 5 names the account by name and
+  institution. Future: record each installment as a movement and match it with the bank importers (#216-#220).
 - **What's new** (#205): `CHANGELOG.md` (release-please) is copied into the image and parsed by `app/changelog.py`;
   the last version seen and "show it on its own" live in the user's `app_settings` (like the tour). The first visit
   only marks the current version as seen.

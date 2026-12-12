@@ -1,4 +1,5 @@
-// Mortgages: the list, the mortgage dialog (details, summary, chart, prepayments, simulator, schedule).
+// Loans (mortgages and other kinds, #232; "mortgage" in the code and the API): the list, the loan dialog (details,
+// summary, chart, prepayments, simulator, schedule). The charged account is only a label: loans stay out of the totals.
 // The schedule is computed by the server (app/mortgage.py); the simulator asks it too, and nothing is saved.
 import { api } from "./api.js";
 import { drawChart, hideTooltip, lineLegend, ttRow } from "./charts.js";
@@ -19,6 +20,16 @@ export const fmtRate = (rate) => new Intl.NumberFormat(fmtLocale(), { style: "pe
 export function parseRate(text) {
   const units = parseAmount(text);
   return units === null ? null : units / 10000;
+}
+// The account a loan is charged to, as shown in the list
+const accountName = (id) => {
+  const a = state.accounts.find((x) => x.id === id);
+  return a ? (a.institution ? `${a.name} (${a.institution})` : a.name) : "";
+};
+// The term, in installments, from the first and last installments' ISO dates (their months count)
+function monthsFrom(first, last) {
+  const [fy, fm] = first.split("-").map(Number), [ly, lm] = last.split("-").map(Number);
+  return (ly - fy) * 12 + lm - fm + 1;
 }
 const rateText = (rate) => amountText(Math.round(rate * 10000)).replace(/([.,]\d\d)00$/, "$1");
 
@@ -41,7 +52,8 @@ export function renderMortgages() {
   $("#mortgages-table").hidden = list.length === 0;
   $("#mortgages-table tbody").innerHTML = list.map((m) => `
     <tr data-id="${m.id}" tabindex="0">
-      <td><span class="t">${esc(m.name)}</span>${m.institution ? `<span class="sub">${esc(m.institution)}</span>` : ""}</td>
+      <td><span class="t">${esc(m.name)}</span><span class="sub">${esc([t(`loan_kind.${m.kind}`), m.institution].filter(Boolean).join(" · "))}</span></td>
+      <td>${esc(accountName(m.account_id))}</td>
       <td class="num">${esc(fmtRate(m.totals.applied_rate))}</td>
       <td class="num">${esc(money(m.totals.current_payment, m.currency))}</td>
       <td class="num">${esc(money(m.totals.outstanding, m.currency))}</td>
@@ -62,13 +74,16 @@ export async function openMortgage(id) {
   form.reset();
   $("#mortgage-dlg-title").textContent = m ? m.name : t("mortgages.new");
   form.name.value = m?.name ?? "";
+  form.kind.value = m?.kind ?? "mortgage";
   form.institution.value = m?.institution ?? "";
+  fillAccounts(m?.account_id ?? null);
   form.currency.value = m?.currency ?? state.about?.default_currency ?? "EUR";
   form.principal.value = m ? amountText(m.principal) : "";
-  form.term_months.value = m?.term_months ?? "";
   form.rate.value = m ? rateText(m.rate) : "";
   form.discount.value = m && m.discount ? rateText(m.discount) : "";
+  form.apr.value = m && m.apr !== null ? rateText(m.apr) : "";
   setDate(form.first_payment, m?.first_payment ?? "");
+  setDate(form.last_payment, m?.last_payment ?? "");
   form.payment_day.value = m?.payment_day ?? "";
   form.notes.value = m?.notes ?? "";
   $("#mortgage-delete").hidden = !m;
@@ -88,17 +103,41 @@ export async function openMortgage(id) {
   }
 }
 
-// "Applied rate: 2,50 % (3,10 % − 0,60 points) · 25 years"
+// The charged account's choices: the active accounts, and the loan's own one even if archived
+function fillAccounts(selected) {
+  const list = state.accounts.filter((a) => !a.archived || a.id === selected)
+    .toSorted((a, b) => accountName(a.id).localeCompare(accountName(b.id), fmtLocale()));
+  const select = $("#mortgage-form").account_id;
+  select.innerHTML = `<option value="">${esc(t("mortgages.no_account"))}</option>` +
+    list.map((a) => `<option value="${a.id}">${esc(accountName(a.id))} (${esc(a.currency)})</option>`).join("");
+  select.value = selected ?? "";
+}
+
+// The form's term, from its first and last installments; null when a date is missing or wrong
+function formMonths() {
+  const form = $("#mortgage-form");
+  try {
+    const first = getDate(form.first_payment), last = getDate(form.last_payment);
+    return first && last ? monthsFrom(first, last) : null;
+  } catch {
+    return null;
+  }
+}
+
+// "Applied rate: 2,50 % (3,10 % − 0,60 points) · APR 2,71 % · 300 months (25 years)"
 function rateHint() {
   const form = $("#mortgage-form");
-  let text = "";
+  const parts = [];
   try {
     const rate = parseRate(form.rate.value), discount = parseRate(form.discount.value) ?? 0;
-    if (rate !== null) text = t("mortgages.applied_hint", { applied: fmtRate(rate - discount), rate: fmtRate(rate), discount: fmtRate(discount) });
+    if (rate !== null) parts.push(t("mortgages.applied_hint", { applied: fmtRate(rate - discount), rate: fmtRate(rate), discount: fmtRate(discount) }));
+    const apr = parseRate(form.apr.value);
+    if (apr !== null) parts.push(t("mortgages.apr_hint", { apr: fmtRate(apr) }));
   } catch {}
-  const months = Number(form.term_months.value);
-  if (months > 0) text += `${text ? " · " : ""}${t("mortgages.term_years", { years: (months / 12).toLocaleString(fmtLocale(), { maximumFractionDigits: 1 }) })}`;
-  $("#mortgage-rate-hint").textContent = text;
+  const months = formMonths();
+  const years = months >= 24 ? ` (${t("mortgages.term_years", { years: (months / 12).toLocaleString(fmtLocale(), { maximumFractionDigits: 1 }) })})` : "";
+  if (months > 0) parts.push(t("mortgages.term_months", { n: months }) + years);
+  $("#mortgage-rate-hint").textContent = parts.join(" · ");
 }
 
 async function loadSchedule() {
@@ -281,7 +320,11 @@ export function initMortgages() {
     if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openMortgage(Number(row.dataset.id)).catch(showMortgageError); }
   });
   const form = $("#mortgage-form");
-  for (const name of ["rate", "discount", "term_months"]) form[name].addEventListener("input", rateHint);
+  for (const name of ["rate", "discount", "apr"]) form[name].addEventListener("input", rateHint);
+  for (const name of ["first_payment", "last_payment"]) {
+    form[name].addEventListener("input", rateHint);
+    form[name].addEventListener("change", rateHint);
+  }
   // The payment day follows the first installment's, unless typed
   form.first_payment.addEventListener("change", () => {
     try { if (!form.payment_day.value) form.payment_day.value = Number(getDate(form.first_payment).slice(8)); } catch {}
@@ -294,11 +337,14 @@ export function initMortgages() {
       if (principal === null) throw new Error(t("error.amount_required"));
       const rate = parseRate(form.rate.value);
       if (rate === null) throw new Error(t("mortgages.rate_required"));
+      const months = formMonths();
+      if (months !== null && months < 1) throw new Error(t("mortgages.last_before_first"));
       const data = {
-        name: form.name.value, institution: form.institution.value, currency: form.currency.value.toUpperCase(),
-        principal, rate, discount: parseRate(form.discount.value) ?? 0, term_months: Number(form.term_months.value),
-        first_payment: getDate(form.first_payment), payment_day: form.payment_day.value ? Number(form.payment_day.value) : null,
-        notes: form.notes.value,
+        name: form.name.value, kind: form.kind.value, institution: form.institution.value,
+        account_id: form.account_id.value ? Number(form.account_id.value) : null, currency: form.currency.value.toUpperCase(),
+        principal, rate, discount: parseRate(form.discount.value) ?? 0, apr: parseRate(form.apr.value),
+        first_payment: getDate(form.first_payment), last_payment: getDate(form.last_payment),
+        payment_day: form.payment_day.value ? Number(form.payment_day.value) : null, notes: form.notes.value,
       };
       const saved = view.mortgage
         ? await api(`/api/mortgages/${view.mortgage.id}`, { method: "PUT", json: data })

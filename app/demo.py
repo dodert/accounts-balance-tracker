@@ -28,6 +28,7 @@ from .models import (
     ContributionSchedule,
     Frequency,
     FxRate,
+    LoanKind,
     Milestone,
     Mortgage,
     Prepayment,
@@ -93,10 +94,14 @@ SAMPLES = [
 ]
 
 
-# A mortgage started 5 years ago, with a discount and two partial prepayments (one of each kind, the second with a fee)
+# A mortgage started 5 years ago, with a discount and two partial prepayments (one of each kind, the second with a fee),
+# charged to the salary account; and a car loan with its APR, charged to the current account (#232)
 MORTGAGE = {"name": {"en": "Home mortgage", "es": "Hipoteca vivienda"}, "institution": "Caja Litoral",
             "principal": Decimal("150000"), "rate": Decimal("3.10"), "discount": Decimal("0.60"), "term_months": 300,
-            "months_ago": 60, "payment_day": 5}
+            "months_ago": 60, "payment_day": 5, "account": "Salary account"}
+CAR_LOAN = {"name": {"en": "Car loan", "es": "Préstamo coche"}, "institution": "Banco Aurora",
+            "principal": Decimal("18000"), "rate": Decimal("5.50"), "apr": Decimal("6.12"), "term_months": 84,
+            "months_ago": 20, "payment_day": 10, "account": "Current account"}
 PREPAYMENTS = (  # (months ago, amount, mode, fee, note by language)
     (30, Decimal("8000"), PrepaymentMode.reduce_term, Decimal("0"), {"en": "Bonus", "es": "Paga extra"}),
     (8, Decimal("5000"), PrepaymentMode.reduce_payment, Decimal("50"), None),
@@ -126,6 +131,7 @@ def seed(db: Session, lang: str = "en", today: date | None = None) -> None:
     lang = lang if lang in ("en", "es") else "en"
     rng = random.Random(42)  # the same data every time
     days = month_starts(today)
+    accounts = {}  # by their English name
     for sample in SAMPLES:
         account = Account(
             name=sample.name[lang], institution=sample.institution, type=sample.type, currency=sample.currency,
@@ -134,6 +140,7 @@ def seed(db: Session, lang: str = "en", today: date | None = None) -> None:
             archived=sample.closed_month is not None,
         )
         db.add(account)
+        accounts[sample.name["en"]] = account
         value = sample.start
         for n, day in enumerate(days):
             if n < sample.first_month:
@@ -164,15 +171,21 @@ def seed(db: Session, lang: str = "en", today: date | None = None) -> None:
             account.schedules.append(schedule)
             db.flush()
             sync(db, schedule, today)
+    db.flush()
     m = MORTGAGE
-    mortgage = Mortgage(name=m["name"][lang], institution=m["institution"], currency="EUR", principal=m["principal"],
-                        rate=m["rate"], discount=m["discount"], term_months=m["term_months"],
+    mortgage = Mortgage(name=m["name"][lang], kind=LoanKind.mortgage, institution=m["institution"], currency="EUR",
+                        principal=m["principal"], rate=m["rate"], discount=m["discount"], term_months=m["term_months"],
                         first_payment=months_back(today, m["months_ago"], m["payment_day"]),
-                        payment_day=m["payment_day"])
+                        payment_day=m["payment_day"], account_id=accounts[m["account"]].id)
     for months, amount, mode, fee, note in PREPAYMENTS:
         mortgage.prepayments.append(Prepayment(date=months_back(today, months, 20), amount=amount, mode=mode, fee=fee,
                                                note=note[lang] if note else None))
     db.add(mortgage)
+    c = CAR_LOAN
+    db.add(Mortgage(name=c["name"][lang], kind=LoanKind.car, institution=c["institution"], currency="EUR",
+                    principal=c["principal"], rate=c["rate"], apr=c["apr"], term_months=c["term_months"],
+                    first_payment=months_back(today, c["months_ago"], c["payment_day"]),
+                    payment_day=c["payment_day"], account_id=accounts[c["account"]].id))
     # A sample USD/EUR rate from yesterday, so the combined total works offline too: today's real
     # rate is still fetched (only the two currencies are sent) and replaces it when it can be
     yesterday = today - timedelta(days=1)

@@ -1,4 +1,5 @@
-"""Mortgages: fixed-rate loans with their partial prepayments; the amortization schedule is computed (app/mortgage.py)
+"""Loans (mortgages and any other kind, #232; the API keeps the name /api/mortgages): fixed-rate loans with their
+partial prepayments; the amortization schedule is computed (app/mortgage.py)
 from them on every request, never stored. The simulator computes with prepayments that are not saved."""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -6,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .. import clock
 from ..deps import Context
-from ..models import Mortgage, Prepayment, PrepaymentMode
+from ..models import Account, Mortgage, Prepayment, PrepaymentMode
 from ..mortgage import Extra, Loan, Monthly, compare, schedule
 from ..schemas import (
     MortgageIn,
@@ -22,7 +23,7 @@ from ..schemas import (
 def get_mortgage_or_404(db: Session, mortgage_id: int) -> Mortgage:
     mortgage = db.get(Mortgage, mortgage_id)
     if not mortgage:
-        raise HTTPException(404, "Mortgage not found")
+        raise HTTPException(404, "Loan not found")
     return mortgage
 
 
@@ -59,7 +60,9 @@ def router(ctx: Context) -> APIRouter:
     router = APIRouter()
     get_db, settings = ctx.get_db, ctx.settings
 
-    def fill(m: Mortgage, data: MortgageIn) -> None:
+    def fill(db: Session, m: Mortgage, data: MortgageIn) -> None:
+        if data.account_id is not None and db.get(Account, data.account_id) is None:
+            raise HTTPException(422, "The account the loan is charged to doesn't exist")
         values = data.model_dump()
         values["currency"] = values["currency"] or settings.default_currency
         values["payment_day"] = values["payment_day"] or data.first_payment.day
@@ -73,7 +76,7 @@ def router(ctx: Context) -> APIRouter:
     @router.post("/api/mortgages", response_model=MortgageOut, status_code=201)
     def add_mortgage(data: MortgageIn, db: Session = Depends(get_db)):
         mortgage = Mortgage()
-        fill(mortgage, data)
+        fill(db, mortgage, data)
         db.add(mortgage)
         db.commit()
         db.refresh(mortgage)
@@ -86,7 +89,7 @@ def router(ctx: Context) -> APIRouter:
     @router.put("/api/mortgages/{mortgage_id}", response_model=MortgageOut)
     def update_mortgage(mortgage_id: int, data: MortgageIn, db: Session = Depends(get_db)):
         mortgage = get_mortgage_or_404(db, mortgage_id)
-        fill(mortgage, data)
+        fill(db, mortgage, data)
         db.commit()
         db.refresh(mortgage)
         return mortgage

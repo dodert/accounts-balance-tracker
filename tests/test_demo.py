@@ -65,9 +65,13 @@ def test_demo_covers_the_features(client):
     assert (recurring["account_id"], recurring["frequency"], recurring["day"]) == (fund["id"], "monthly", 1)
     made = [c for c in contributions if c["schedule_id"] == recurring["id"]]
     assert len(made) >= 12 and all(c["note"] == "Monthly transfer" for c in made)
-    # A mortgage with a discount and a past prepayment of each kind, one with a fee
-    mortgage = client.get("/api/mortgages").json()[0]
-    assert mortgage["discount"] > 0
+    # A mortgage with a discount and a past prepayment of each kind, one with a fee; and a car loan with its APR, both
+    # charged to an account (#232)
+    loans = {m["kind"]: m for m in client.get("/api/mortgages").json()}
+    names = {a["id"]: a["name"] for a in accounts}
+    mortgage, car = loans["mortgage"], loans["car"]
+    assert mortgage["discount"] > 0 and names[mortgage["account_id"]] == "Salary account"
+    assert car["apr"] > car["rate"] and names[car["account_id"]] == "Current account"
     schedule = client.get(f"/api/mortgages/{mortgage['id']}/schedule").json()
     assert {p["mode"] for p in schedule["prepayments"]} == {"reduce_term", "reduce_payment"}
     assert schedule["totals"]["fees_paid"] > 0 and 0 < schedule["totals"]["installments_paid"] < len(schedule["rows"])

@@ -213,3 +213,30 @@ def test_simulation_with_a_monthly_extra_payment(client):
         assert client.post(url, json={"monthly": monthly | wrong}).status_code == 422
     assert client.post(url, json={}).status_code == 422
     assert client.get(f"/api/mortgages/{m['id']}/prepayments").json() == []
+
+
+def test_loans_have_a_kind_an_apr_a_charged_account_and_an_end_date(client):
+    """A loan of any kind can be charged to an existing account (cleared when it is deleted), its term can come from
+    the last installment's date, and the APR is only informative."""
+    acc = client.post("/api/accounts", json={"name": "Checking"}).json()
+    body = {"name": "Car", "kind": "car", "principal": 20000 * U, "rate": 5, "first_payment": "2026-01-10",
+            "last_payment": "2030-12-10", "account_id": acc["id"]}
+    res = client.post("/api/mortgages", json=body)
+    assert res.status_code == 201, res.text
+    car = res.json()
+    assert (car["kind"], car["term_months"], car["last_payment"], car["account_id"], car["apr"]) == (
+        "car", 60, "2030-12-10", acc["id"], None)
+    with_apr = client.put(f"/api/mortgages/{car['id']}", json={**body, "apr": 5.6}).json()
+    assert with_apr["apr"] == 5.6
+    schedule = client.get(f"/api/mortgages/{car['id']}/schedule").json()
+    assert schedule["rows"][-1]["date"] == "2030-12-10" and len(schedule["rows"]) == 60  # the APR changes nothing
+    assert client.post("/api/mortgages", json={**body, "account_id": 999}).status_code == 422
+    assert client.post("/api/mortgages", json={**body, "last_payment": "2025-12-10"}).status_code == 422
+    assert client.post("/api/mortgages", json={**body, "last_payment": None}).status_code == 422  # no term at all
+    assert client.post("/api/mortgages", json={**body, "kind": "boat"}).status_code == 422
+    client.delete(f"/api/accounts/{acc['id']}")
+    assert client.get(f"/api/mortgages/{car['id']}").json()["account_id"] is None
+    # Without a kind, a loan is a mortgage, as before
+    old = client.post("/api/mortgages", json={"name": "Home", "principal": 100000 * U, "rate": 3, "term_months": 360,
+                                              "first_payment": "2020-01-31"}).json()
+    assert (old["kind"], old["last_payment"]) == ("mortgage", "2049-12-31")

@@ -176,19 +176,35 @@ class PrepaymentMode(str, enum.Enum):
     reduce_term = "reduce_term"
 
 
+class LoanKind(str, enum.Enum):
+    """What a loan is for: only a label, every kind is computed the same way."""
+    mortgage = "mortgage"
+    personal = "personal"
+    car = "car"
+    other = "other"
+
+
 class Mortgage(Base):
-    """A fixed-rate mortgage (French system: the same payment every month). Its amortization schedule is not stored:
-    app/mortgage.py computes it from these fields and the prepayments. Not linked to any account."""
+    """A fixed-rate loan, a mortgage or any other kind (#232; the table keeps its first name). French system: the same
+    payment every month. Its amortization schedule is not stored: app/mortgage.py computes it from these fields and the
+    prepayments. Outside the totals; `account_id` is only the account its installments are charged to."""
     __tablename__ = "mortgages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[LoanKind] = mapped_column(
+        Enum(LoanKind, native_enum=False, length=10, values_callable=lambda e: [m.value for m in e]),
+        default=LoanKind.mortgage, server_default=LoanKind.mortgage.value,
+    )
     institution: Mapped[str | None] = mapped_column(String(100))
+    # The account the installments are charged to (optional); deleting it only clears the link
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"), index=True)
     currency: Mapped[str] = mapped_column(String(3), default="EUR")
     principal: Mapped[Decimal] = mapped_column(Numeric(16, 4))
     # Annual nominal rate (TIN) in %, before the discount; the applied rate is rate - discount
     rate: Mapped[Decimal] = mapped_column(Numeric(7, 4))
     discount: Mapped[Decimal] = mapped_column(Numeric(7, 4), default=Decimal(0))  # percentage points
+    apr: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))  # APR (TAE) in %, informative: not used to compute
     term_months: Mapped[int] = mapped_column(Integer)
     first_payment: Mapped[date] = mapped_column(Date)  # the date of the first installment
     payment_day: Mapped[int] = mapped_column(Integer)  # day of the month of the next ones (the last day if shorter)

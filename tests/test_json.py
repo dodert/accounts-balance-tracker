@@ -17,8 +17,9 @@ def fill(client):
     client.post(f"/api/accounts/{a['id']}/milestones", json={"date": "2026-02-01", "amount": 3000000, "description": "Car"})
     client.post(f"/api/accounts/{a['id']}/contributions", json={"date": "2026-01-05", "amount": 5000000, "note": "first"})
     m = client.post("/api/mortgages", json={"name": "Home", "institution": "ING Bank", "principal": 1500001234,
-                                            "rate": 3.1, "discount": 0.625, "term_months": 300,
-                                            "first_payment": "2024-02-05", "notes": "flat"}).json()
+                                            "rate": 3.1, "discount": 0.625, "apr": 3.25, "term_months": 300,
+                                            "account_id": a["id"], "first_payment": "2024-02-05",
+                                            "notes": "flat"}).json()
     client.post(f"/api/mortgages/{m['id']}/prepayments", json={"date": "2025-06-10", "amount": 60000000,
                                                                "mode": "reduce_term", "fee": 500000, "note": "bonus"})
 
@@ -41,7 +42,7 @@ def test_export_has_everything(client):
     res = client.get("/api/export/json")
     assert res.headers["content-disposition"].startswith("attachment") and ".json" in res.headers["content-disposition"]
     data = res.json()
-    assert (data["format"], data["version"]) == ("accounts-balance-tracker", 4)
+    assert (data["format"], data["version"]) == ("accounts-balance-tracker", 5)
     accounts = {a["name"]: a for a in data["accounts"]}
     assert set(accounts) == {"ING", "Old", "Empty"}  # also an account without balances
     ing = accounts["ING"]
@@ -53,8 +54,9 @@ def test_export_has_everything(client):
     assert accounts["Old"]["contributions"] == [] and ing["recurring"] == []
     assert accounts["Old"]["archived"] is True and accounts["Old"]["currency"] == "USD"
     assert data["mortgages"] == [{
-        "name": "Home", "institution": "ING Bank", "currency": "EUR", "principal": "150000.1234", "rate": "3.1",
-        "discount": "0.625", "term_months": 300, "first_payment": "2024-02-05", "payment_day": 5, "notes": "flat",
+        "name": "Home", "kind": "mortgage", "institution": "ING Bank", "currency": "EUR", "principal": "150000.1234",
+        "rate": "3.1", "discount": "0.625", "apr": "3.25", "term_months": 300,
+        "account": {"name": "ING", "institution": "ING Bank"}, "first_payment": "2024-02-05", "payment_day": 5, "notes": "flat",
         "prepayments": [{"date": "2025-06-10", "amount": "6000.00", "mode": "reduce_term", "fee": "50.00",
                          "note": "bonus"}]}]
 
@@ -191,8 +193,36 @@ def test_mortgages_merge_and_older_files_without_them(client, tmp_path):
     v2 = {"format": "accounts-balance-tracker", "version": 2, "accounts": [{"name": "Only"}]}
     assert post(client, json.dumps(v2).encode(), "replace").status_code == 200
     assert client.get("/api/mortgages").json() == []
+    home = {**home, "account": None}  # the version 2 file has no ING
     twice = {**v2, "version": 3, "mortgages": [home, home]}
     assert "twice" in post(client, json.dumps(twice).encode(), "merge").json()["detail"]
     wrong = {**v2, "version": 3, "mortgages": [{**home, "discount": "9"}]}
     assert post(client, json.dumps(wrong).encode(), "merge").status_code == 422
     assert client.get("/api/mortgages").json() == []  # a file with an error changes nothing
+
+
+def test_loans_keep_their_kind_apr_and_charged_account(client, tmp_path):
+    """Version 5 keeps each loan's kind, APR and charged account (found by name in the new database); a loan charged
+    to an account missing from the file is refused, and a version 4 loan imports as a mortgage with no account."""
+    fill(client)
+    exported = json.loads(client.get("/api/export/json").content)
+    exported["mortgages"].append({**exported["mortgages"][0], "name": "Car", "kind": "car", "apr": None,
+                                  "account": {"name": "Old", "institution": None}, "prepayments": []})
+    other = TestClient(create_app(Settings(data_dir=tmp_path / "other")))
+    other.post("/api/accounts", json={"name": "First"})  # other ids than in the first database
+    assert post(other, json.dumps(exported).encode(), "replace").status_code == 200
+    accounts = {a["name"]: a["id"] for a in other.get("/api/accounts").json()}
+    loans = {m["name"]: m for m in other.get("/api/mortgages").json()}
+    assert (loans["Home"]["kind"], loans["Home"]["apr"], loans["Home"]["account_id"]) == ("mortgage", 3.25, accounts["ING"])
+    assert (loans["Car"]["kind"], loans["Car"]["apr"], loans["Car"]["account_id"]) == ("car", None, accounts["Old"])
+
+    missing = {**exported, "mortgages": [{**exported["mortgages"][0], "account": {"name": "Nope"}}]}
+    res = post(other, json.dumps(missing).encode(), "replace")
+    assert res.status_code == 422 and "Nope" in res.text
+    assert len(other.get("/api/mortgages").json()) == 2  # nothing changed
+
+    old = {**exported, "version": 4, "mortgages": [{k: v for k, v in exported["mortgages"][0].items()
+                                                    if k not in ("kind", "apr", "account")}]}
+    assert post(other, json.dumps(old).encode(), "replace").status_code == 200
+    [loan] = other.get("/api/mortgages").json()
+    assert (loan["kind"], loan["apr"], loan["account_id"]) == ("mortgage", None, None)
