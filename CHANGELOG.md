@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.53.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.52.0...v0.53.0) (2026-12-12)
+
+
+### Features
+
+* show and change the zoom dates in the maximized chart ([eafc651](https://github.com/dodert/accounts-balance-tracker/commit/eafc651e5534b0ab53dca769b37461b57ab2e656)), closes [#223](https://github.com/dodert/accounts-balance-tracker/issues/223)
+* zoom the charts into a date range without changing what they compute ([0d55730](https://github.com/dodert/accounts-balance-tracker/commit/0d557309a770d78c808cd5c355deb20382a4bb2d))
+* zoom the charts into a date range without changing what they compute ([3e4402d](https://github.com/dodert/accounts-balance-tracker/commit/3e4402decff023f41a5fdce98ed8b15362ec60e9)), closes [#223](https://github.com/dodert/accounts-balance-tracker/issues/223)
+
+
+### Bug fixes
+
+* **deps:** bump filelock from 4.2.9 to 4.3.0 ([8f6427c](https://github.com/dodert/accounts-balance-tracker/commit/8f6427c28af5ac3404484274964dab5683c85afd))
+* **deps:** bump filelock from 4.2.9 to 4.3.0 ([59b344d](https://github.com/dodert/accounts-balance-tracker/commit/59b344dcca24372e112d8402f6233787c990d0da))
+* **deps:** bump python from `65a65fc` to `08a4c22` ([9423dfe](https://github.com/dodert/accounts-balance-tracker/commit/9423dfe30428d979e279fa3d2fee642cbe75ba7d))
+* **deps:** bump python from `65a65fc` to `08a4c22` ([d6feb5d](https://github.com/dodert/accounts-balance-tracker/commit/d6feb5df8b3142778022ffa2bfc376a3af9a13ce))
+* **deps:** bump the python-packages group across 1 directory with 7 updates ([cbf17a9](https://github.com/dodert/accounts-balance-tracker/commit/cbf17a9eba33b211cc2f260080fc05067cb4dc9f))
+* **deps:** bump the python-packages group across 1 directory with 7 updates ([025c60d](https://github.com/dodert/accounts-balance-tracker/commit/025c60dddf7f08738d0310e8de82526b30c0d64b))
+* zoom drag works when the mouse leaves the chart ([5aba248](https://github.com/dodert/accounts-balance-tracker/commit/5aba24896f87ae532945147d84ee46afb824dd9f)), closes [#223](https://github.com/dodert/accounts-balance-tracker/issues/223)
+
 ## [0.52.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.51.0...v0.52.0) (2026-12-01)
 
 
