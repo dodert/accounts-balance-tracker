@@ -107,6 +107,13 @@ export function zoomTo(from, to) {
   return loaded ? renderChart() : loadHistory();
 }
 
+// Back to the whole history, without the custom dates
+export function resetZoom() {
+  $("#chart-range").value = "all";
+  $("#chart-zoom").hidden = true;
+  return loadHistory();
+}
+
 // The same day `months` months before `date`, or the last day of that month when it is shorter
 // (31 May − 3 months = 28/29 Feb; setMonth alone would roll over into March)
 export function monthsBefore(date, months) {
@@ -861,6 +868,11 @@ export function drawMaximized() {
   $("#chart-dlg-add").hidden = typeof a.account_id !== "number";
   const box = $("#chart-dlg-chart");
   box.replaceChildren();
+  // The custom dates, shown and changed in the dialog too (#223)
+  const view = zoomView();
+  $("#dlg-zoom-from").value = view?.from ?? "";
+  $("#dlg-zoom-to").value = view?.to ?? "";
+  $("#dlg-zoom-reset").hidden = !view;
   const drawn = drawAccountChart(box, a, h, false);
   $("#chart-dlg-legend").innerHTML = drawn ? accountLineLegend(drawn, a.color, true) : "";
 }
@@ -885,11 +897,14 @@ export function initCharts() {
     loadHistory().catch(showError);
   });
   for (const input of ["#zoom-from", "#zoom-to"]) $(input).addEventListener("change", () => renderChart());
-  $("#zoom-reset").addEventListener("click", () => {
-    $("#chart-range").value = "all";
-    $("#chart-zoom").hidden = true;
-    loadHistory().catch(showError);
-  });
+  $("#zoom-reset").addEventListener("click", () => resetZoom().catch(showError));
+  $("#dlg-zoom-reset").addEventListener("click", () => resetZoom().catch(showError));
+  for (const input of ["#dlg-zoom-from", "#dlg-zoom-to"]) {
+    $(input).addEventListener("change", () => {
+      const from = $("#dlg-zoom-from").value, to = $("#dlg-zoom-to").value;
+      Promise.resolve(from || to ? zoomTo(from || null, to || null) : resetZoom()).catch(showError);
+    });
+  }
   $("#chart-group").value = state.group;
   $("#chart-group").addEventListener("change", (e) => {
     state.group = e.target.value;

@@ -547,6 +547,20 @@ def test_a_date_range_zooms_the_charts_without_changing_what_they_compute(page):
     page.wait_for_selector("#chart svg [clip-path]")
     assert page.input_value("#chart-range") == "custom"
     assert computed() == before
+    # The maximized chart shows the dates, changes them and goes back to everything without closing
+    page.locator("#multiples .mini-max").first.click()
+    page.wait_for_selector("#chart-dlg[open] #chart-dlg-chart svg [clip-path]")
+    assert page.input_value("#dlg-zoom-from") == page.input_value("#zoom-from") != ""
+    assert page.input_value("#dlg-zoom-to") == page.input_value("#zoom-to") != ""
+    page.fill("#dlg-zoom-from", start)
+    drawn_after(lambda: page.locator("#dlg-zoom-from").dispatch_event("change"))
+    assert page.input_value("#zoom-from") == start
+    drawn_after(lambda: page.click("#dlg-zoom-reset"))
+    assert page.input_value("#chart-range") == "all" and page.locator("#chart-dlg").is_visible()
+    assert page.input_value("#dlg-zoom-from") == "" and page.locator("#dlg-zoom-reset").is_hidden()
+    assert page.locator("#chart-dlg-chart svg [clip-path]").count() == 0
+    page.keyboard.press("Escape")
+    page.select_option("#chart-range", "custom")
     # Dates with no balances say so
     page.fill("#zoom-from", "1990-01-01")
     page.fill("#zoom-to", "1990-12-31")

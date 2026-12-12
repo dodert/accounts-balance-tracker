@@ -199,6 +199,7 @@ dialog.chart-dlg { width: min(1000px, 95vw); }
 .chart-dlg .mini-head { font-size: 1.1rem; }
 .chart-dlg .mini-name, .chart-dlg .mini-value { font-size: 1.1rem; }
 .chart-dlg .mini-sub { font-size: .85rem; margin-bottom: .6rem; }
+.chart-dlg-zoom { display: flex; flex-wrap: wrap; margin-bottom: .5rem; }
 .mini-chart svg { display: block; max-width: 100%; height: auto; touch-action: pan-y; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
 /* A manual popover (#182): in the top layer, so it shows above any open dialog; charts.js places it */

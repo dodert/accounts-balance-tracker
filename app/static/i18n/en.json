@@ -30,6 +30,7 @@
   "range.6m": "6 months",
   "range.3m": "3 months",
   "range.custom": "Dates…",
+  "chart.zoom_dates": "Dates",
   "chart.zoom_from": "From",
   "chart.zoom_to": "To",
   "chart.zoom_reset": "Show everything",

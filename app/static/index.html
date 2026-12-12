@@ -340,6 +340,13 @@
   <!-- One account's chart, maximized -->
   <dialog id="chart-dlg" class="chart-dlg" aria-labelledby="chart-dlg-head">
     <div id="chart-dlg-head"></div>
+    <div class="chart-zoom chart-dlg-zoom" data-i18n-title="chart.zoom_hint" title="Drag on a chart to zoom into those dates">
+      <span class="hint" data-i18n="chart.zoom_dates">Dates</span>
+      <input type="date" id="dlg-zoom-from" data-i18n-aria-label="chart.zoom_from" aria-label="From">
+      <span aria-hidden="true">–</span>
+      <input type="date" id="dlg-zoom-to" data-i18n-aria-label="chart.zoom_to" aria-label="To">
+      <button type="button" id="dlg-zoom-reset" data-i18n="chart.zoom_reset" hidden>Show everything</button>
+    </div>
     <div id="chart-dlg-chart" class="chart"></div>
     <div id="chart-dlg-legend" class="legend"></div>
     <menu>
