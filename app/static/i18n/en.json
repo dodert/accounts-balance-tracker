@@ -307,6 +307,8 @@
   "mortgages.apr": "APR (%)",
   "mortgages.apr_hint": "APR {apr}",
   "mortgages.last_payment": "Last installment (end)",
+  "mortgages.term": "Term (months)",
+  "mortgages.term_required": "Type the term in months or choose the last installment",
   "mortgages.last_before_first": "The last installment can't be before the first one",
   "mortgages.term_months": "{n} months",
   "loan_kind.mortgage": "Mortgage",

@@ -865,8 +865,8 @@ def test_the_login_page_says_when_the_account_expired(page, request, tmp_path):
 
 
 def test_create_a_mortgage_and_add_a_prepayment(page):
-    """A mortgage made in its dialog shows its applied rate, payment and schedule; a prepayment that reduces the term
-    shortens it, and both show in the list."""
+    """A mortgage made in its dialog shows its applied rate, payment and schedule, its last installment computed from
+    the months typed; a prepayment that reduces the term shortens it, and both show in the list."""
     open_app(page)
     page.locator("#mortgages-empty").wait_for()
     page.click("#add-mortgage-btn")
@@ -877,7 +877,8 @@ def test_create_a_mortgage_and_add_a_prepayment(page):
     form.locator("input[name=discount]").fill("0.5")
     assert page.locator("#mortgage-rate-hint").text_content().startswith("Applied rate: 3.00%")
     form.locator("input[name=first_payment]").fill("2020-01-31")
-    form.locator("input[name=last_payment]").fill("2049-12-31")
+    form.locator("input[name=term_months]").fill("360")  # the last installment follows
+    assert form.locator("input[name=last_payment]").input_value() == "31/12/2049"
     assert "360 months (30 years)" in page.locator("#mortgage-rate-hint").text_content()
     form.locator("button[type=submit]").click()
     # Saved: the dialog opens again with its summary, chart and schedule
@@ -904,7 +905,7 @@ def test_create_a_mortgage_and_add_a_prepayment(page):
 
 def test_add_a_car_loan_charged_to_an_account(page):
     """A loan of another kind, with its APR and the account it is charged to, shows both in the list; its term comes
-    from the first and last installments, and the APR doesn't change the payment."""
+    from the last installment chosen, and the APR doesn't change the payment."""
     open_app(page)
     page.request.post("/api/accounts", data={"name": "Checking", "institution": "Aurora"})
     page.reload()
@@ -919,6 +920,7 @@ def test_add_a_car_loan_charged_to_an_account(page):
     form.locator("input[name=apr]").fill("1.5")
     form.locator("input[name=first_payment]").fill("2027-01-10")
     form.locator("input[name=last_payment]").fill("2027-12-10")
+    assert form.locator("input[name=term_months]").input_value() == "12"  # the months follow the last installment
     hint = page.locator("#mortgage-rate-hint").text_content()
     assert "APR 1.50%" in hint and "12 months" in hint
     form.locator("button[type=submit]").click()

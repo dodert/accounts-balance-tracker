@@ -286,7 +286,8 @@
       <p class="hint" id="mortgage-rate-hint" aria-live="polite"></p>
       <div class="row">
         <label><span data-i18n="mortgages.first_payment">First installment (start)</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" name="first_payment" required><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
-        <label><span data-i18n="mortgages.last_payment">Last installment (end)</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" name="last_payment" required><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
+        <label><span data-i18n="mortgages.last_payment">Last installment (end)</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" name="last_payment"><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
+        <label class="narrow"><span data-i18n="mortgages.term">Term (months)</span> <input type="number" name="term_months" required min="1" max="600" step="1"></label>
         <label class="narrow"><span data-i18n="mortgages.payment_day">Payment day</span> <input type="number" name="payment_day" min="1" max="31" step="1"></label>
       </div>
       <label><span data-i18n="account.notes">Notes</span> <textarea name="notes" rows="2" maxlength="5000"></textarea></label>

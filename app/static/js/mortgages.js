@@ -31,6 +31,15 @@ function monthsFrom(first, last) {
   const [fy, fm] = first.split("-").map(Number), [ly, lm] = last.split("-").map(Number);
   return (ly - fy) * 12 + lm - fm + 1;
 }
+// The last installment's ISO date: `months` installments from the first, on the payment day (the month's last day
+// when it is shorter), as app/mortgage.py computes it
+function lastFrom(first, months, day) {
+  if (months === 1) return first;
+  const [fy, fm] = first.split("-").map(Number);
+  const index = fy * 12 + fm - 1 + months - 1, year = Math.floor(index / 12), month = index % 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
 const rateText = (rate) => amountText(Math.round(rate * 10000)).replace(/([.,]\d\d)00$/, "$1");
 
 // The mortgage being shown, its schedule, the prepayment being edited, the simulated prepayments and the simulated
@@ -84,6 +93,7 @@ export async function openMortgage(id) {
   form.apr.value = m && m.apr !== null ? rateText(m.apr) : "";
   setDate(form.first_payment, m?.first_payment ?? "");
   setDate(form.last_payment, m?.last_payment ?? "");
+  form.term_months.value = m?.term_months ?? "";
   form.payment_day.value = m?.payment_day ?? "";
   form.notes.value = m?.notes ?? "";
   $("#mortgage-delete").hidden = !m;
@@ -113,15 +123,21 @@ function fillAccounts(selected) {
   select.value = selected ?? "";
 }
 
-// The form's term, from its first and last installments; null when a date is missing or wrong
-function formMonths() {
-  const form = $("#mortgage-form");
-  try {
-    const first = getDate(form.first_payment), last = getDate(form.last_payment);
-    return first && last ? monthsFrom(first, last) : null;
-  } catch {
-    return null;
-  }
+// The term and the last installment fill each other in: type either one. The months typed are the term; a last
+// installment chosen sets them (its month counts).
+const formDate = (input) => { try { return getDate(input); } catch { return null; } };
+const formMonths = () => {
+  const months = Number($("#mortgage-form").term_months.value);
+  return Number.isInteger(months) && months !== 0 ? months : null;
+};
+function lastFromMonths() {
+  const form = $("#mortgage-form"), first = formDate(form.first_payment), months = formMonths();
+  if (!first || !(months >= 1 && months <= 600)) return;
+  setDate(form.last_payment, lastFrom(first, months, Number(form.payment_day.value) || Number(first.slice(8))));
+}
+function monthsFromLast() {
+  const form = $("#mortgage-form"), first = formDate(form.first_payment), last = formDate(form.last_payment);
+  if (first && last) form.term_months.value = monthsFrom(first, last);
 }
 
 // "Applied rate: 2,50 % (3,10 % − 0,60 points) · APR 2,71 % · 300 months (25 years)"
@@ -321,10 +337,15 @@ export function initMortgages() {
   });
   const form = $("#mortgage-form");
   for (const name of ["rate", "discount", "apr"]) form[name].addEventListener("input", rateHint);
-  for (const name of ["first_payment", "last_payment"]) {
-    form[name].addEventListener("input", rateHint);
-    form[name].addEventListener("change", rateHint);
-  }
+  // Typed months move the last installment; a chosen last installment sets the months; a new first installment or
+  // payment day keeps the months and moves the last installment
+  const follow = (name, update) => {
+    for (const type of ["input", "change"]) form[name].addEventListener(type, () => { update(); rateHint(); });
+  };
+  follow("term_months", lastFromMonths);
+  follow("last_payment", monthsFromLast);
+  follow("first_payment", () => (formMonths() ? lastFromMonths() : monthsFromLast()));
+  follow("payment_day", lastFromMonths);
   // The payment day follows the first installment's, unless typed
   form.first_payment.addEventListener("change", () => {
     try { if (!form.payment_day.value) form.payment_day.value = Number(getDate(form.first_payment).slice(8)); } catch {}
@@ -339,11 +360,12 @@ export function initMortgages() {
       if (rate === null) throw new Error(t("mortgages.rate_required"));
       const months = formMonths();
       if (months !== null && months < 1) throw new Error(t("mortgages.last_before_first"));
+      if (months === null) throw new Error(t("mortgages.term_required"));
       const data = {
         name: form.name.value, kind: form.kind.value, institution: form.institution.value,
         account_id: form.account_id.value ? Number(form.account_id.value) : null, currency: form.currency.value.toUpperCase(),
         principal, rate, discount: parseRate(form.discount.value) ?? 0, apr: parseRate(form.apr.value),
-        first_payment: getDate(form.first_payment), last_payment: getDate(form.last_payment),
+        first_payment: getDate(form.first_payment), term_months: months,
         payment_day: form.payment_day.value ? Number(form.payment_day.value) : null, notes: form.notes.value,
       };
       const saved = view.mortgage

@@ -307,6 +307,8 @@
   "mortgages.apr": "TAE (%)",
   "mortgages.apr_hint": "TAE {apr}",
   "mortgages.last_payment": "Última cuota (fin)",
+  "mortgages.term": "Plazo (meses)",
+  "mortgages.term_required": "Escribe el plazo en meses o elige la última cuota",
   "mortgages.last_before_first": "La última cuota no puede ser anterior a la primera",
   "mortgages.term_months": "{n} meses",
   "loan_kind.mortgage": "Hipoteca",
