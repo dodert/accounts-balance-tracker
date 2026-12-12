@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.54.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.53.0...v0.54.0) (2026-12-12)
+
+
+### Features
+
+* loan manager with type, APR, end date and charged account ([b96c10a](https://github.com/dodert/accounts-balance-tracker/commit/b96c10a562e8fbc164d71006ef3be4b884eeebaf))
+* loan manager with type, APR, end date and charged account ([c8f51b7](https://github.com/dodert/accounts-balance-tracker/commit/c8f51b7019a4a9785c3a9d8d60ab98a8f3ef022d)), closes [#232](https://github.com/dodert/accounts-balance-tracker/issues/232)
+* type the loan's term in months or choose its last installment ([9283c3a](https://github.com/dodert/accounts-balance-tracker/commit/9283c3aab9a4c294ed2a243925b57f3131298b96)), closes [#232](https://github.com/dodert/accounts-balance-tracker/issues/232)
+
 ## [0.53.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.52.0...v0.53.0) (2026-12-12)
 
 
