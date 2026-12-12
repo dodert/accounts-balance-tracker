@@ -107,6 +107,16 @@ def installment_date(loan: Loan, number: int) -> date:
     return date(year, month, min(loan.payment_day, last_day))
 
 
+def months_from(first: date, last: date) -> int:
+    """The term, in installments, of a loan whose first and last installments fall in these months (#232)."""
+    return (last.year - first.year) * 12 + last.month - first.month + 1
+
+
+def last_installment(first_payment: date, payment_day: int, term_months: int) -> date:
+    """The due date of the last installment of the contract (prepayments that shorten the term aside)."""
+    return installment_date(Loan(ZERO, ZERO, ZERO, term_months, first_payment, payment_day), term_months)
+
+
 def monthly_rate(loan: Loan) -> Decimal:
     with localcontext() as ctx:
         ctx.prec = 34

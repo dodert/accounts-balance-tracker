@@ -11,11 +11,13 @@ from pydantic import (
     PlainSerializer,
     StringConstraints,
     WithJsonSchema,
+    computed_field,
     field_validator,
     model_validator,
 )
 
-from .models import AccountType, Frequency, PrepaymentMode
+from .models import AccountType, Frequency, LoanKind, PrepaymentMode
+from .mortgage import last_installment, months_from
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Currency = Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")]
@@ -345,19 +347,39 @@ def _not_negative(value: Decimal) -> Decimal:
 
 
 class MortgageIn(BaseModel):
+    """A loan (#232): a mortgage or any other kind, all computed the same way."""
     name: Name
+    kind: LoanKind = LoanKind.mortgage
     institution: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = None
+    account_id: int | None = None  # the account its installments are charged to
     currency: Currency | None = None  # None -> DEFAULT_CURRENCY
     principal: Amount
     rate: Rate  # before the discount
     discount: Rate = Decimal(0)
-    term_months: int = Field(ge=1, le=600)
+    apr: Rate | None = None  # informative
+    # The term: in months, or from the last installment's date (its month counts); one of the two
+    term_months: int | None = Field(None, ge=1, le=600)
+    last_payment: Date | None = Field(None, exclude=True)
     first_payment: Date
     payment_day: int | None = Field(None, ge=1, le=31)  # None -> the day of the first payment
     notes: Notes | None = None
 
-    _blanks = field_validator("institution", "notes", "currency", mode="before")(_blank_is_none)
+    _blanks = field_validator("institution", "notes", "currency", "apr", "account_id", "last_payment",
+                              mode="before")(_blank_is_none)
     _positive = field_validator("principal")(_more_than_zero)
+
+    @model_validator(mode="after")
+    def term(self):
+        if self.last_payment is not None:
+            months = months_from(self.first_payment, self.last_payment)
+            if months < 1:
+                raise ValueError("the last installment can't be before the first one")
+            if months > 600:
+                raise ValueError("the term can't be more than 600 months")
+            self.term_months = months
+        if self.term_months is None:
+            raise ValueError("give the term or the date of the last installment")
+        return self
 
     @field_validator("discount")
     @classmethod
@@ -373,15 +395,24 @@ class MortgageOut(BaseModel):
 
     id: int
     name: str
+    kind: LoanKind
     institution: str | None
+    account_id: int | None
     currency: str
     principal: Units
     rate: RateOut
     discount: RateOut
+    apr: RateOut | None
     term_months: int
     first_payment: Date
     payment_day: int
     notes: str | None
+
+    @computed_field
+    @property
+    def last_payment(self) -> Date:
+        """The contract's last installment (prepayments that shorten the term aside: see the schedule's end_date)."""
+        return last_installment(self.first_payment, self.payment_day, self.term_months)
 
 
 class PrepaymentIn(BaseModel):

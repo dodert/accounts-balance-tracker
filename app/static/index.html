@@ -123,15 +123,16 @@
     </section>
     <section class="panel" id="mortgages-panel">
       <div class="panel-head">
-        <h2 data-i18n="mortgages.title">Mortgages</h2>
+        <h2 data-i18n="mortgages.title">Loans</h2>
         <span class="spacer"></span>
-        <button type="button" id="add-mortgage-btn" data-i18n="mortgages.add">+ Mortgage</button>
+        <button type="button" id="add-mortgage-btn" data-i18n="mortgages.add">+ Loan</button>
       </div>
       <div class="table-wrap">
         <table class="data" id="mortgages-table">
           <thead>
             <tr>
-              <th data-i18n="mortgages.name">Mortgage</th>
+              <th data-i18n="mortgages.name">Loan</th>
+              <th data-i18n="mortgages.account">Charged to</th>
               <th class="num" data-i18n="mortgages.applied_rate">Applied rate</th>
               <th class="num" data-i18n="mortgages.payment">Monthly payment</th>
               <th class="num" data-i18n="mortgages.outstanding">Outstanding</th>
@@ -141,7 +142,7 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="hint" id="mortgages-empty" data-i18n="mortgages.empty">No mortgages. Add a fixed-rate mortgage to see its amortization schedule and simulate partial prepayments.</p>
+      <p class="hint" id="mortgages-empty" data-i18n="mortgages.empty">No loans. Add a fixed-rate mortgage or loan to see its amortization schedule and simulate partial prepayments.</p>
     </section>
   </main>
 
@@ -263,30 +264,34 @@
     </form>
   </dialog>
 
-  <!-- A mortgage: its details, summary, chart, prepayments, simulator and amortization schedule -->
+  <!-- A loan (mortgage or other): its details, summary, chart, prepayments, simulator and amortization schedule -->
   <dialog id="mortgage-dlg" aria-labelledby="mortgage-dlg-title" class="mortgage-dlg">
     <form method="dialog" id="mortgage-form">
-      <h2 id="mortgage-dlg-title" data-i18n="mortgages.new">New mortgage</h2>
+      <h2 id="mortgage-dlg-title" data-i18n="mortgages.new">New loan</h2>
       <div class="row">
-        <label><span data-i18n="mortgages.name">Mortgage</span> <input name="name" required maxlength="100"></label>
+        <label><span data-i18n="mortgages.name">Loan</span> <input name="name" required maxlength="100"></label>
+        <label><span data-i18n="mortgages.kind">Type</span> <select name="kind"><option value="mortgage" data-i18n="loan_kind.mortgage">Mortgage</option><option value="personal" data-i18n="loan_kind.personal">Personal loan</option><option value="car" data-i18n="loan_kind.car">Car loan</option><option value="other" data-i18n="loan_kind.other">Other</option></select></label>
         <label><span data-i18n="account.institution">Institution</span> <input name="institution" maxlength="100"></label>
         <label class="narrow"><span data-i18n="account.currency">Currency</span> <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocapitalize="characters"></label>
       </div>
       <div class="row">
         <label><span data-i18n="mortgages.principal">Amount borrowed</span> <input type="text" inputmode="decimal" name="principal" required autocomplete="off"></label>
-        <label><span data-i18n="mortgages.term">Term (months)</span> <input type="number" name="term_months" required min="1" max="600" step="1"></label>
+        <label><span data-i18n="mortgages.account">Charged to</span> <select name="account_id"></select></label>
       </div>
       <div class="row">
         <label><span data-i18n="mortgages.rate">Rate without discount (%)</span> <input type="text" inputmode="decimal" name="rate" required autocomplete="off"></label>
         <label><span data-i18n="mortgages.discount">Discount (points)</span> <input type="text" inputmode="decimal" name="discount" autocomplete="off"></label>
+        <label><span data-i18n="mortgages.apr">APR (%)</span> <input type="text" inputmode="decimal" name="apr" autocomplete="off"></label>
       </div>
       <p class="hint" id="mortgage-rate-hint" aria-live="polite"></p>
       <div class="row">
-        <label><span data-i18n="mortgages.first_payment">First installment</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" name="first_payment" required><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
-        <label><span data-i18n="mortgages.payment_day">Payment day</span> <input type="number" name="payment_day" min="1" max="31" step="1"></label>
+        <label><span data-i18n="mortgages.first_payment">First installment (start)</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" name="first_payment" required><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
+        <label><span data-i18n="mortgages.last_payment">Last installment (end)</span> <span class="date-field"><input type="text" class="date-text" inputmode="numeric" autocomplete="off" name="last_payment"><input type="date" class="date-native" tabindex="-1" aria-hidden="true"><button type="button" class="date-btn" data-i18n-title="common.calendar" data-i18n-aria-label="common.calendar" title="Calendar" aria-label="Calendar">📅</button></span></label>
+        <label class="narrow"><span data-i18n="mortgages.term">Term (months)</span> <input type="number" name="term_months" required min="1" max="600" step="1"></label>
+        <label class="narrow"><span data-i18n="mortgages.payment_day">Payment day</span> <input type="number" name="payment_day" min="1" max="31" step="1"></label>
       </div>
       <label><span data-i18n="account.notes">Notes</span> <textarea name="notes" rows="2" maxlength="5000"></textarea></label>
-      <p class="hint" data-i18n="mortgages.hint">Fixed rate, French system: the same payment every month. Installments are marked paid on their date. Mortgages don't change the totals of your accounts.</p>
+      <p class="hint" data-i18n="mortgages.hint">Fixed rate, French system: the same payment every month, computed from the rate (the APR is only shown). Installments are marked paid on their date. Loans don't change the totals of your accounts.</p>
 
       <div id="mortgage-details" hidden>
         <section class="tiles mortgage-summary" id="mortgage-summary" aria-live="polite"></section>
@@ -380,7 +385,7 @@
   <dialog id="json-dlg" aria-labelledby="json-dlg-title">
     <form method="dialog" id="json-form">
       <h2 id="json-dlg-title" data-i18n="json.title">Import JSON</h2>
-      <p class="hint" data-i18n="json.hint">A file from "Export everything (JSON)": accounts with all their details, balances, milestones, contributions and recurring contributions, and mortgages with their prepayments.</p>
+      <p class="hint" data-i18n="json.hint">A file from "Export everything (JSON)": accounts with all their details, balances, milestones, contributions and recurring contributions, and loans with their prepayments.</p>
       <input type="file" name="file" accept=".json,application/json" required>
       <fieldset>
         <label class="radio"><input type="radio" name="mode" value="merge" checked> <span data-i18n="json.merge">Merge: add only what is not there yet (what already exists is not imported, and is listed)</span></label>

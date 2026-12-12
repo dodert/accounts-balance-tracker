@@ -865,19 +865,21 @@ def test_the_login_page_says_when_the_account_expired(page, request, tmp_path):
 
 
 def test_create_a_mortgage_and_add_a_prepayment(page):
-    """A mortgage made in its dialog shows its applied rate, payment and schedule; a prepayment that reduces the term
-    shortens it, and both show in the list."""
+    """A mortgage made in its dialog shows its applied rate, payment and schedule, its last installment computed from
+    the months typed; a prepayment that reduces the term shortens it, and both show in the list."""
     open_app(page)
     page.locator("#mortgages-empty").wait_for()
     page.click("#add-mortgage-btn")
     form = page.locator("#mortgage-form")
     form.locator("input[name=name]").fill("Home")
     form.locator("input[name=principal]").fill("100,000")  # English regional format
-    form.locator("input[name=term_months]").fill("360")
     form.locator("input[name=rate]").fill("3.5")
     form.locator("input[name=discount]").fill("0.5")
     assert page.locator("#mortgage-rate-hint").text_content().startswith("Applied rate: 3.00%")
     form.locator("input[name=first_payment]").fill("2020-01-31")
+    form.locator("input[name=term_months]").fill("360")  # the last installment follows
+    assert form.locator("input[name=last_payment]").input_value() == "31/12/2049"
+    assert "360 months (30 years)" in page.locator("#mortgage-rate-hint").text_content()
     form.locator("button[type=submit]").click()
     # Saved: the dialog opens again with its summary, chart and schedule
     page.locator("#mortgage-summary .tile-value", has_text="€421.60").wait_for()
@@ -899,6 +901,34 @@ def test_create_a_mortgage_and_add_a_prepayment(page):
     row = page.locator("#mortgages-table tbody tr", has_text="Home")
     assert "3.00%" in row.text_content() and "€421.60" in row.text_content()
     assert "2045" in row.text_content()  # 308 installments instead of 360
+
+
+def test_add_a_car_loan_charged_to_an_account(page):
+    """A loan of another kind, with its APR and the account it is charged to, shows both in the list; its term comes
+    from the last installment chosen, and the APR doesn't change the payment."""
+    open_app(page)
+    page.request.post("/api/accounts", data={"name": "Checking", "institution": "Aurora"})
+    page.reload()
+    page.locator("#mortgages-empty").wait_for()
+    page.click("#add-mortgage-btn")
+    form = page.locator("#mortgage-form")
+    form.locator("input[name=name]").fill("Car")
+    form.locator("select[name=kind]").select_option("car")
+    form.locator("select[name=account_id]").select_option(label="Checking (Aurora) (EUR)")
+    form.locator("input[name=principal]").fill("12,000")
+    form.locator("input[name=rate]").fill("0")
+    form.locator("input[name=apr]").fill("1.5")
+    form.locator("input[name=first_payment]").fill("2027-01-10")
+    form.locator("input[name=last_payment]").fill("2027-12-10")
+    assert form.locator("input[name=term_months]").input_value() == "12"  # the months follow the last installment
+    hint = page.locator("#mortgage-rate-hint").text_content()
+    assert "APR 1.50%" in hint and "12 months" in hint
+    form.locator("button[type=submit]").click()
+    page.locator("#mortgage-summary .tile-value", has_text="€1,000.00").wait_for()  # 12,000 / 12 at 0 %
+    assert page.locator("#mortgage-form select[name=account_id] option:checked").text_content() == "Checking (Aurora) (EUR)"
+    page.keyboard.press("Escape")
+    row = page.locator("#mortgages-table tbody tr", has_text="Car")
+    assert "Car loan" in row.text_content() and "Checking (Aurora)" in row.text_content()
 
 
 def test_simulate_prepayments_without_saving_them(page):

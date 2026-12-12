@@ -295,6 +295,44 @@ def test_upgrade_to_contribution_schedules_keeps_the_data(tmp_path):
     assert len(list(tmp_path.glob("db.sqlite.backup-0009-to-*"))) == 1
 
 
+def test_upgrade_to_loans_keeps_the_mortgages(tmp_path):
+    """0011 makes mortgages loans: every mortgage of a 0010 database stays, as kind `mortgage` with no account, its
+    prepayments with it; deleting a charged account later only clears the loan's link."""
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from app.db import make_engine
+    from app.migrate import MIGRATIONS_DIR
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'db.sqlite'}")  # the app's engine: foreign keys on
+    with engine.begin() as conn:
+        config = Config()
+        config.set_main_option("script_location", str(MIGRATIONS_DIR))
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0010")
+        conn.execute(text("INSERT INTO accounts (id, name, type, currency, archived) VALUES (1, 'Bank', 'bank', 'EUR', 0)"))
+        conn.execute(text("INSERT INTO balances (account_id, date, amount) VALUES (1, '2026-01-01', 1500.1234)"))
+        conn.execute(text("INSERT INTO mortgages (id, name, institution, currency, principal, rate, discount, term_months,"
+                          " first_payment, payment_day, notes) VALUES (1, 'Home', 'B', 'EUR', 150000, 2.95, 0.5, 300,"
+                          " '2024-02-05', 5, 'n')"))
+        conn.execute(text("INSERT INTO mortgage_prepayments (mortgage_id, date, amount, mode, fee) "
+                          "VALUES (1, '2025-06-10', 6000, 'reduce_term', 10)"))
+    upgrade_database(engine)
+    with engine.begin() as conn:
+        row = conn.execute(text("SELECT name, institution, principal, rate, discount, term_months, first_payment, "
+                                "payment_day, notes, kind, account_id, apr FROM mortgages")).one()
+        assert tuple(row) == ("Home", "B", 150000, 2.95, 0.5, 300, "2024-02-05", 5, "n", "mortgage", None, None)
+        assert conn.scalar(text("SELECT count(*) FROM mortgage_prepayments WHERE mortgage_id = 1")) == 1
+        assert conn.scalar(text("SELECT count(*) FROM balances")) == 1
+        conn.execute(text("UPDATE mortgages SET account_id = 1"))
+        conn.execute(text("DELETE FROM accounts"))
+        assert conn.scalar(text("SELECT count(*) FROM mortgages WHERE account_id IS NULL")) == 1  # SET NULL
+        conn.execute(text("DELETE FROM mortgages"))
+        assert conn.scalar(text("SELECT count(*) FROM mortgage_prepayments")) == 0  # the cascade still works
+    assert len(list(tmp_path.glob("db.sqlite.backup-0010-to-*"))) == 1
+
+
 def _mode(path):
     return path.stat().st_mode & 0o777
 
