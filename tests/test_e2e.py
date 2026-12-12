@@ -1171,9 +1171,12 @@ def test_changelog_first_visit_only_marks_the_version_as_seen(page):
     """The first visit (no version seen yet) shows no 'What's new', and takes the current version as seen."""
     open_app(page)
     page.locator("#empty").wait_for()
-    page.wait_for_function("fetch('/api/changelog/state').then((r) => r.json()).then((d) => d.seen !== null)")
+    # The page saves it after loading; wait_for_function doesn't wait for a promise's value, so ask until it is there
+    deadline = time.time() + 10
+    while (state := changelog_state(page))["seen"] is None and time.time() < deadline:
+        page.wait_for_timeout(100)
     version = page.locator("#version").text_content().removeprefix("v")
-    assert changelog_state(page) == {"seen": version, "auto": True}
+    assert state == {"seen": version, "auto": True}
     assert not page.locator("#changelog-dlg").is_visible()
 
 
