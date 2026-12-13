@@ -10,7 +10,7 @@ import { $, showError } from "./dom.js";
 import { initFormat } from "./format.js";
 import { initMenu } from "./menu.js";
 import { initModals } from "./modal.js";
-import { initMortgages, loadMortgages } from "./mortgages.js";
+import { initMortgages, loadMortgages, renderMortgages } from "./mortgages.js";
 import { initSettings, renderTimeZoneBadge } from "./settings.js";
 import { state } from "./state.js";
 import { initTotals, loadTotals } from "./totals.js";
@@ -18,6 +18,7 @@ import { initTour, maybeStartTour } from "./tour.js";
 
 export async function refresh() {
   await Promise.all([loadAccounts(), loadTotals(), loadMilestones(), loadContributions(), loadSchedules(), loadMortgages()]);
+  renderMortgages(); // again, with the accounts loaded: it shows the account each loan is charged to
   await loadHistory();
 }
 

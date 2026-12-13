@@ -499,6 +499,101 @@ def test_demo_mode_with_charts(page):
     page.locator("#empty").wait_for()
 
 
+def test_a_date_range_zooms_the_charts_without_changing_what_they_compute(page):
+    """Custom dates zoom every chart and the table, but the colours, "since the start" and the list stay the same (#223)."""
+    from datetime import date, timedelta
+    open_app(page)
+    page.click("#demo-try")
+    page.wait_for_selector("#multiples .mini .trend-bg")
+    page.evaluate("window.drawn = 0; document.addEventListener('abt-history', () => window.drawn++)")
+
+    def drawn_after(action):
+        """Run the action, then wait until the charts are drawn again."""
+        count = page.evaluate("window.drawn")
+        action()
+        page.wait_for_function("n => window.drawn > n", arg=count)
+
+    def computed():
+        """What the zoom must not change: each card's background and head, the total's background and the list."""
+        cards = page.locator("#multiples .mini")
+        return (
+            [cards.nth(i).locator(".trend-bg").get_attribute("class") for i in range(cards.count())],
+            [cards.nth(i).locator(".mini-sub").first.inner_text() for i in range(cards.count())],
+            page.locator("#chart > svg .trend-bg").get_attribute("class"),
+            page.locator("#accounts-table tbody").inner_text(),
+        )
+
+    before = computed()
+    rows = "document.querySelectorAll('#chart-table tbody tr').length"
+    all_rows = page.evaluate(rows)
+    today = date.today()
+    start, end = (today - timedelta(days=300)).isoformat(), (today - timedelta(days=200)).isoformat()
+    drawn_after(lambda: page.select_option("#chart-range", "custom"))
+    assert page.locator("#chart-zoom").is_visible()
+    page.fill("#zoom-from", start)
+    page.fill("#zoom-to", end)
+    drawn_after(lambda: page.locator("#zoom-to").dispatch_event("change"))
+    page.wait_for_selector("#chart svg [clip-path]")
+    assert computed() == before
+    assert 0 < page.evaluate(rows) < all_rows  # the table only has the dates in the range
+    # Dragging across the total's chart zooms into those dates
+    box = page.locator("#chart > svg").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2, steps=5)
+    drawn_after(page.mouse.up)
+    assert page.input_value("#zoom-from") > start and page.input_value("#zoom-to") < end
+    # Dragging from the axis past the chart's right edge, out of the window, selects up to both ends
+    shown_from, shown_to = page.input_value("#zoom-from"), page.input_value("#zoom-to")
+    box = page.locator("#chart > svg").bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] + 400, box["y"] - 200, steps=5)
+    drawn_after(page.mouse.up)
+    assert page.input_value("#zoom-from") == shown_from
+    assert page.input_value("#zoom-to") == shown_to
+    assert page.locator("#chart .zoom-sel").count() == 0
+    # Escape cancels a drag
+    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2, steps=3)
+    page.keyboard.press("Escape")
+    page.mouse.up()
+    assert page.locator("#chart .zoom-sel").count() == 0 and page.input_value("#zoom-to") == shown_to
+    assert computed() == before
+    # From a preset range, dragging switches to the dates with the whole history
+    drawn_after(lambda: page.click("#zoom-reset"))
+    assert page.locator("#chart-zoom").is_hidden() and page.input_value("#chart-range") == "all"
+    drawn_after(lambda: page.select_option("#chart-range", "12"))
+    box = page.locator("#chart > svg").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] / 2, steps=5)
+    page.mouse.up()
+    page.wait_for_selector("#chart svg [clip-path]")
+    assert page.input_value("#chart-range") == "custom"
+    assert computed() == before
+    # The maximized chart shows the dates, changes them and goes back to everything without closing
+    page.locator("#multiples .mini-max").first.click()
+    page.wait_for_selector("#chart-dlg[open] #chart-dlg-chart svg [clip-path]")
+    assert page.input_value("#dlg-zoom-from") == page.input_value("#zoom-from") != ""
+    assert page.input_value("#dlg-zoom-to") == page.input_value("#zoom-to") != ""
+    page.fill("#dlg-zoom-from", start)
+    drawn_after(lambda: page.locator("#dlg-zoom-from").dispatch_event("change"))
+    assert page.input_value("#zoom-from") == start
+    drawn_after(lambda: page.click("#dlg-zoom-reset"))
+    assert page.input_value("#chart-range") == "all" and page.locator("#chart-dlg").is_visible()
+    assert page.input_value("#dlg-zoom-from") == "" and page.locator("#dlg-zoom-reset").is_hidden()
+    assert page.locator("#chart-dlg-chart svg [clip-path]").count() == 0
+    page.keyboard.press("Escape")
+    page.select_option("#chart-range", "custom")
+    # Dates with no balances say so
+    page.fill("#zoom-from", "1990-01-01")
+    page.fill("#zoom-to", "1990-12-31")
+    page.locator("#zoom-to").dispatch_event("change")
+    page.locator("#chart .chart-empty").wait_for()
+
+
 def test_the_accounts_search_dims_the_charts_of_accounts_that_dont_match(page):
     """Searching the accounts dims the small charts, % lines and groups that don't match and marks the match; Esc restores them."""
     open_app(page)
@@ -585,7 +680,9 @@ def test_the_dates_follow_the_time_zone_chosen_in_the_settings(page):
     page.click("#settings-btn")
     page.locator("#tz-select option[value='Pacific/Kiritimati']").wait_for(state="attached")
     page.select_option("#tz-select", "Pacific/Kiritimati")  # UTC+14
-    with page.expect_request(lambda r: "/api/" in r.url) as sent:
+    # Requests still in flight from loading the page or opening the settings carry the old date (#230)
+    page.wait_for_load_state("networkidle")
+    with page.expect_request(lambda r: r.url.endswith("/api/summary")) as sent:  # sent by saving the settings
         page.click("#settings-form button[type=submit]")
     assert sent.value.headers.get("x-local-date") == datetime.now(ZoneInfo("Pacific/Kiritimati")).date().isoformat()
     page.locator("#tz-badge", has_text="Pacific/Kiritimati").wait_for()  # shown next to the title
@@ -779,19 +876,21 @@ def test_the_login_page_says_when_the_account_expired(page, request, tmp_path):
 
 
 def test_create_a_mortgage_and_add_a_prepayment(page):
-    """A mortgage made in its dialog shows its applied rate, payment and schedule; a prepayment that reduces the term
-    shortens it, and both show in the list."""
+    """A mortgage made in its dialog shows its applied rate, payment and schedule, its last installment computed from
+    the months typed; a prepayment that reduces the term shortens it, and both show in the list."""
     open_app(page)
     page.locator("#mortgages-empty").wait_for()
     page.click("#add-mortgage-btn")
     form = page.locator("#mortgage-form")
     form.locator("input[name=name]").fill("Home")
     form.locator("input[name=principal]").fill("100,000")  # English regional format
-    form.locator("input[name=term_months]").fill("360")
     form.locator("input[name=rate]").fill("3.5")
     form.locator("input[name=discount]").fill("0.5")
     assert page.locator("#mortgage-rate-hint").text_content().startswith("Applied rate: 3.00%")
     form.locator("input[name=first_payment]").fill("2020-01-31")
+    form.locator("input[name=term_months]").fill("360")  # the last installment follows
+    assert form.locator("input[name=last_payment]").input_value() == "31/12/2049"
+    assert "360 months (30 years)" in page.locator("#mortgage-rate-hint").text_content()
     form.locator("button[type=submit]").click()
     # Saved: the dialog opens again with its summary, chart and schedule
     page.locator("#mortgage-summary .tile-value", has_text="€421.60").wait_for()
@@ -813,6 +912,34 @@ def test_create_a_mortgage_and_add_a_prepayment(page):
     row = page.locator("#mortgages-table tbody tr", has_text="Home")
     assert "3.00%" in row.text_content() and "€421.60" in row.text_content()
     assert "2045" in row.text_content()  # 308 installments instead of 360
+
+
+def test_add_a_car_loan_charged_to_an_account(page):
+    """A loan of another kind, with its APR and the account it is charged to, shows both in the list; its term comes
+    from the last installment chosen, and the APR doesn't change the payment."""
+    open_app(page)
+    page.request.post("/api/accounts", data={"name": "Checking", "institution": "Aurora"})
+    page.reload()
+    page.locator("#mortgages-empty").wait_for()
+    page.click("#add-mortgage-btn")
+    form = page.locator("#mortgage-form")
+    form.locator("input[name=name]").fill("Car")
+    form.locator("select[name=kind]").select_option("car")
+    form.locator("select[name=account_id]").select_option(label="Checking (Aurora) (EUR)")
+    form.locator("input[name=principal]").fill("12,000")
+    form.locator("input[name=rate]").fill("0")
+    form.locator("input[name=apr]").fill("1.5")
+    form.locator("input[name=first_payment]").fill("2027-01-10")
+    form.locator("input[name=last_payment]").fill("2027-12-10")
+    assert form.locator("input[name=term_months]").input_value() == "12"  # the months follow the last installment
+    hint = page.locator("#mortgage-rate-hint").text_content()
+    assert "APR 1.50%" in hint and "12 months" in hint
+    form.locator("button[type=submit]").click()
+    page.locator("#mortgage-summary .tile-value", has_text="€1,000.00").wait_for()  # 12,000 / 12 at 0 %
+    assert page.locator("#mortgage-form select[name=account_id] option:checked").text_content() == "Checking (Aurora) (EUR)"
+    page.keyboard.press("Escape")
+    row = page.locator("#mortgages-table tbody tr", has_text="Car")
+    assert "Car loan" in row.text_content() and "Checking (Aurora)" in row.text_content()
 
 
 def test_simulate_prepayments_without_saving_them(page):
@@ -1118,9 +1245,12 @@ def test_changelog_first_visit_only_marks_the_version_as_seen(page):
     """The first visit (no version seen yet) shows no 'What's new', and takes the current version as seen."""
     open_app(page)
     page.locator("#empty").wait_for()
-    page.wait_for_function("fetch('/api/changelog/state').then((r) => r.json()).then((d) => d.seen !== null)")
+    # The page saves it after loading; wait_for_function doesn't wait for a promise's value, so ask until it is there
+    deadline = time.time() + 10
+    while (state := changelog_state(page))["seen"] is None and time.time() < deadline:
+        page.wait_for_timeout(100)
     version = page.locator("#version").text_content().removeprefix("v")
-    assert changelog_state(page) == {"seen": version, "auto": True}
+    assert state == {"seen": version, "auto": True}
     assert not page.locator("#changelog-dlg").is_visible()
 
 
