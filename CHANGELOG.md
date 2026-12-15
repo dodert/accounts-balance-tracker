@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.55.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.54.0...v0.55.0) (2026-12-15)
+
+
+### Features
+
+* mobile fixes (visible amount errors, no jump at the bottom) and preferences saved with the user ([341c33d](https://github.com/dodert/accounts-balance-tracker/commit/341c33d380bf500e89326fe8032b8cc48bb0d0b6))
+* save the language, regional format and time zone with the user ([a5b5412](https://github.com/dodert/accounts-balance-tracker/commit/a5b5412887cd5b204e4d17fa046a2402d2f3de54)), closes [#239](https://github.com/dodert/accounts-balance-tracker/issues/239)
+
+
+### Bug fixes
+
+* **deps:** bump the python-packages group with 3 updates ([0806020](https://github.com/dodert/accounts-balance-tracker/commit/08060200fc2c605d66e4b0583ab014832d3382d6))
+* **deps:** bump the python-packages group with 3 updates ([4eb5a01](https://github.com/dodert/accounts-balance-tracker/commit/4eb5a01fd4c0e495eb3efd14cc704d036f4b691b))
+* make Update balances errors visible on phones and stop the page jumping at the bottom ([c78f809](https://github.com/dodert/accounts-balance-tracker/commit/c78f8096998ef3b7f57dc3e794881bb30e6fe55c)), closes [#237](https://github.com/dodert/accounts-balance-tracker/issues/237)
+* show the errors of the account dialog's Add rows under each row ([c8a57e5](https://github.com/dodert/accounts-balance-tracker/commit/c8a57e5dcba22da4570a3d11d70bcc089f0fc160)), closes [#237](https://github.com/dodert/accounts-balance-tracker/issues/237)
+
 ## [0.54.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.53.0...v0.54.0) (2026-12-12)
 
 
