@@ -196,6 +196,8 @@ button.icon { padding: .1rem .45rem; font-size: .8rem; }
 .warning { color: var(--warn); border: 1px solid var(--warn); border-radius: 6px; padding: .4rem .6rem; }
 .warning button { margin-left: .4rem; }
 .update-row .u-warn { color: var(--warn); }
+.update-row .u-error { color: var(--danger); }
+.update-row input[aria-invalid="true"] { border-color: var(--danger); }
 dialog.chart-dlg { width: min(1000px, 95vw); }
 .chart-dlg .mini-head { font-size: 1.1rem; }
 .chart-dlg .mini-name, .chart-dlg .mini-value { font-size: 1.1rem; }

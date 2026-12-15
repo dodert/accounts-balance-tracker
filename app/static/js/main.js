@@ -11,7 +11,7 @@ import { initFormat } from "./format.js";
 import { initMenu } from "./menu.js";
 import { initModals } from "./modal.js";
 import { initMortgages, loadMortgages, renderMortgages } from "./mortgages.js";
-import { initSettings, renderTimeZoneBadge } from "./settings.js";
+import { initSettings, loadPreferences, renderTimeZoneBadge } from "./settings.js";
 import { state } from "./state.js";
 import { initTotals, loadTotals } from "./totals.js";
 import { initTour, maybeStartTour } from "./tour.js";
@@ -38,6 +38,8 @@ initTour();
 initChangelog();
 
 (async () => {
+  // The user's language, format and time zone (#239); without them, this browser's
+  await loadPreferences().catch(() => {});
   await initI18n();
   renderTimeZoneBadge();
   state.about = await api("/api/about");

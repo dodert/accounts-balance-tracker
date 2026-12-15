@@ -636,6 +636,35 @@ def test_change_the_language(page):
     page.locator("#update-btn", has_text="Actualizar").wait_for()
 
 
+def test_language_format_and_time_zone_follow_the_user_not_the_browser(page, browser, server):
+    """Chosen in one browser, the language, format and time zone are used in another one (kept in the database)."""
+    open_app(page)
+    page.click("#settings-btn")
+    page.locator("#lang-select option[value=es]").wait_for(state="attached")
+    page.select_option("#lang-select", "es")
+    page.select_option("#locale-select", "de-DE")
+    page.select_option("#tz-select", "Pacific/Auckland")
+    page.click("#settings-form button[type=submit]")
+    page.locator("#update-btn", has_text="Actualizar").wait_for()
+    assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
+        "saved": True, "lang": "es", "locale": "de-DE", "time_zone": "Pacific/Auckland"}
+    other = browser.new_context(base_url=server)
+    tab = other.new_page()
+    tab.goto("/")
+    tab.locator("#update-btn", has_text="Actualizar").wait_for()
+    assert tab.evaluate("[localStorage.getItem('abt-locale'), localStorage.getItem('abt-tz')]") == ["de-DE", "Pacific/Auckland"]
+    other.close()
+
+
+def test_the_first_browser_stores_its_own_preferences(page):
+    """With nothing stored yet, the page stores this browser's language, format and time zone."""
+    page.add_init_script("localStorage.setItem('abt-lang', 'es'); localStorage.setItem('abt-locale', 'en-US')")
+    open_app(page)
+    page.locator("#update-btn", has_text="Actualizar").wait_for()
+    assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
+        "saved": True, "lang": "es", "locale": "en-US", "time_zone": ""}
+
+
 def test_the_page_sends_its_local_date(page):
     """Each API call carries the browser's own date, which the server uses as "today"."""
     with page.expect_request(lambda r: "/api/" in r.url) as first:
@@ -709,6 +738,78 @@ def test_typed_amounts_follow_the_decimal_separator_of_the_regional_format(page)
     with page.expect_request(lambda r: r.url.endswith("/api/balances/bulk")) as sent:
         page.click("#update-form button[type=submit]")
     assert sent.value.post_data_json["items"][0]["amount"] == 12340000
+
+
+def test_update_balances_marks_a_wrong_amount_in_its_own_row_on_a_phone(page):
+    """On a phone, a wrong amount in Update balances is marked in its row and scrolled into view; the separator is stated."""
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.add_init_script("localStorage.setItem('abt-locale', 'es-ES')")
+    open_app(page)
+    for n in range(12):  # a list longer than the screen
+        page.request.post("/api/accounts", data={"name": f"Account {n:02}", "type": "cash"})
+    open_app(page)
+    page.click("#update-btn")
+    assert "“,”" in page.locator("#update-decimal").inner_text()
+    first = page.locator("#update-rows input").first
+    first.fill("1234.56")  # a point does not fit es-ES
+    page.locator("#update-rows input").last.fill("10")
+    page.locator("#update-dlg").evaluate("d => { d.scrollTop = d.scrollHeight; }")
+    sent = []
+    page.on("request", lambda r: sent.append(r) if r.url.endswith("/api/balances/bulk") else None)
+    page.click("#update-form button[type=submit]")
+    error = page.locator(".update-row .u-error").first
+    error.wait_for()
+    assert "1234.56" in error.inner_text()
+    assert first.get_attribute("aria-invalid") == "true"
+    assert first.evaluate("e => e === document.activeElement")
+    box = first.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 700  # in view, not at the end of the list
+    assert not sent
+    first.fill("1234,56")
+    error.wait_for(state="hidden")
+    assert first.get_attribute("aria-invalid") is None
+    assert page.locator("#update-error").is_hidden()
+    with page.expect_request(lambda r: r.url.endswith("/api/balances/bulk")) as req:
+        page.click("#update-form button[type=submit]")
+    assert {"account_id": 1, "amount": 12345600} in req.value.post_data_json["items"]
+
+
+def test_a_wrong_amount_in_an_add_row_shows_its_error_under_that_row(page):
+    """In the account dialog, a wrong amount on Add shows the error under its row, in view; the field shows the separator."""
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.add_init_script("localStorage.setItem('abt-locale', 'es-ES')")
+    open_app(page)
+    page.request.post("/api/accounts", data={"name": "Savings", "type": "cash"})
+    open_app(page)
+    page.locator("#accounts-table tbody tr", has_text="Savings").click()
+    page.locator("#account-dlg[open]").wait_for()
+    assert page.locator("#nb-amount").get_attribute("placeholder") == "0,00"
+    page.fill("#nb-amount", "1234.56")
+    page.click("#nb-add")
+    error = page.locator("#balances-section .add-balance + .add-error")
+    error.wait_for()
+    assert "1234.56" in error.inner_text()
+    box = error.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 700
+    page.fill("#nb-amount", "1234,56")
+    with page.expect_request(lambda r: r.url.endswith("/balances") and r.method == "POST") as sent:
+        page.click("#nb-add")
+    assert sent.value.post_data_json["amount"] == 12345600
+    error.wait_for(state="detached")
+
+
+def test_a_height_only_resize_does_not_redraw_the_charts(page):
+    """The phone's bars hiding while scrolling change only the height: the charts are not redrawn, a new width redraws them."""
+    page.set_viewport_size({"width": 390, "height": 700})
+    open_app(page)
+    page.click("#demo-try")
+    page.locator("#chart svg").first.wait_for()
+    page.locator("#chart svg").first.evaluate("s => { s.dataset.old = '1'; }")
+    page.set_viewport_size({"width": 390, "height": 760})
+    page.wait_for_timeout(400)
+    assert page.locator("#chart svg[data-old]").count() == 1
+    page.set_viewport_size({"width": 420, "height": 760})
+    page.locator("#chart svg[data-old]").wait_for(state="detached")
 
 
 def test_csv_import_states_the_decimal_separator(page):

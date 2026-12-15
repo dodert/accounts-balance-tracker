@@ -923,8 +923,19 @@ export function initCharts() {
     try { localStorage.setItem("abt-group", state.group); } catch {}
     renderChart();
   });
-  let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderChart, 150); });
+  // The charts follow the width. On phones the browser's bars hide and show while scrolling, which changes only the
+  // height: redrawing every chart then made the page jump back up near the bottom (#237). Only the maximized chart
+  // uses the height.
+  let resizeTimer, lastWidth = window.innerWidth;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (window.innerWidth !== lastWidth) {
+        lastWidth = window.innerWidth;
+        renderChart();
+      } else if ($("#chart-dlg").open) drawMaximized();
+    }, 150);
+  });
   // The account's dialog opens above the maximized chart, which is redrawn with the new balance when it is saved
   $("#chart-dlg-add").addEventListener("click", () => addBalanceFrom(state.maximized.id).catch(showError));
   $("#chart-dlg").addEventListener("close", () => {
