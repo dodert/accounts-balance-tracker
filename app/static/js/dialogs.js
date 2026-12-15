@@ -208,6 +208,23 @@ export function checkUpdateRows() {
   });
 }
 
+// In "Update balances": whether the amount typed in a row can be read; if not, the row says why (#237)
+function checkUpdateAmount(input) {
+  const note = input.closest(".update-row").querySelector(".u-error");
+  let error = null;
+  try {
+    parseAmount(input.value);
+  } catch (err) {
+    error = err.message;
+  }
+  if (error) input.setAttribute("aria-invalid", "true");
+  else input.removeAttribute("aria-invalid");
+  note.textContent = error ?? "";
+  note.hidden = !error;
+  if (!$$("#update-rows input[aria-invalid]").length) setError($("#update-error"), null);
+  return !error;
+}
+
 // What an import did not add because it was already there (the answer lists the first ones)
 export function duplicateLines(r) {
   if (!r.duplicates_count) return [];
@@ -229,9 +246,11 @@ export function initDialogs() {
     $("#update-rows").innerHTML = active.map((a, i) => (i === 0 || inst(a) !== inst(active[i - 1])
       ? `<h3 class="update-group">${esc(inst(a) || t("chart.no_institution"))}</h3>` : "") + `
       <label class="update-row">
-        <span class="u-name">${esc(a.name)} <span class="sub">${esc(a.balance !== null ? t("update.last", { amount: exactMoney(a.balance, a.currency), date: fmtDate(a.balance_date) }) : t("update.never"))}</span> <span class="sub u-warn" data-id="${a.id}" hidden>${esc(t("update.uncovered"))}</span></span>
+        <span class="u-name">${esc(a.name)} <span class="sub">${esc(a.balance !== null ? t("update.last", { amount: exactMoney(a.balance, a.currency), date: fmtDate(a.balance_date) }) : t("update.never"))}</span> <span class="sub u-warn" data-id="${a.id}" hidden>${esc(t("update.uncovered"))}</span> <span class="sub u-error" role="alert" hidden></span></span>
         <span class="u-input"><input type="text" inputmode="decimal" data-id="${a.id}" value="${esc(amountText(a.balance))}" autocomplete="off"> <span class="cur">${esc(a.currency)}</span></span>
       </label>`).join("");
+    // The separator is never guessed (#113): the dialog says which one the amounts take (#237)
+    $("#update-decimal").textContent = t("update.decimal", { mark: decimalMark() });
     setError($("#update-error"), null);
     checkUpdateRows();
     openDialog($("#update-dlg"));
@@ -269,16 +288,32 @@ export function initDialogs() {
     }
   });
 
+  // Each amount is checked when it is left, and marked in its own row: on a phone the error at the end of a long list
+  // was out of sight, so Save looked dead (#237)
+  $("#update-rows").addEventListener("change", (e) => { if (e.target.matches("input")) checkUpdateAmount(e.target); });
+  $("#update-rows").addEventListener("input", (e) => {
+    if (e.target.matches("input[aria-invalid]")) checkUpdateAmount(e.target);
+  });
+
   $("#update-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const inputs = $$("#update-rows input");
+    const wrong = inputs.filter((input) => !checkUpdateAmount(input));
+    if (wrong.length) {
+      setError($("#update-error"), new Error(t("update.invalid")));
+      wrong[0].scrollIntoView({ block: "center" });
+      wrong[0].focus();
+      return;
+    }
     try {
-      const items = $$("#update-rows input").map((input) => ({ account_id: Number(input.dataset.id), amount: parseAmount(input.value) }))
+      const items = inputs.map((input) => ({ account_id: Number(input.dataset.id), amount: parseAmount(input.value) }))
         .filter((item) => item.amount !== null);
       await api("/api/balances/bulk", { json: { date: getDate(e.target.date), items } });
       $("#update-dlg").close();
       await refresh();
     } catch (err) {
       setError($("#update-error"), err);
+      $("#update-error").scrollIntoView({ block: "center" });
     }
   });
 

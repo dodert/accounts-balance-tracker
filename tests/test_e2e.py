@@ -711,6 +711,54 @@ def test_typed_amounts_follow_the_decimal_separator_of_the_regional_format(page)
     assert sent.value.post_data_json["items"][0]["amount"] == 12340000
 
 
+def test_update_balances_marks_a_wrong_amount_in_its_own_row_on_a_phone(page):
+    """On a phone, a wrong amount in Update balances is marked in its row and scrolled into view; the separator is stated."""
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.add_init_script("localStorage.setItem('abt-locale', 'es-ES')")
+    open_app(page)
+    for n in range(12):  # a list longer than the screen
+        page.request.post("/api/accounts", data={"name": f"Account {n:02}", "type": "cash"})
+    open_app(page)
+    page.click("#update-btn")
+    assert "“,”" in page.locator("#update-decimal").inner_text()
+    first = page.locator("#update-rows input").first
+    first.fill("1234.56")  # a point does not fit es-ES
+    page.locator("#update-rows input").last.fill("10")
+    page.locator("#update-dlg").evaluate("d => { d.scrollTop = d.scrollHeight; }")
+    sent = []
+    page.on("request", lambda r: sent.append(r) if r.url.endswith("/api/balances/bulk") else None)
+    page.click("#update-form button[type=submit]")
+    error = page.locator(".update-row .u-error").first
+    error.wait_for()
+    assert "1234.56" in error.inner_text()
+    assert first.get_attribute("aria-invalid") == "true"
+    assert first.evaluate("e => e === document.activeElement")
+    box = first.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 700  # in view, not at the end of the list
+    assert not sent
+    first.fill("1234,56")
+    error.wait_for(state="hidden")
+    assert first.get_attribute("aria-invalid") is None
+    assert page.locator("#update-error").is_hidden()
+    with page.expect_request(lambda r: r.url.endswith("/api/balances/bulk")) as req:
+        page.click("#update-form button[type=submit]")
+    assert {"account_id": 1, "amount": 12345600} in req.value.post_data_json["items"]
+
+
+def test_a_height_only_resize_does_not_redraw_the_charts(page):
+    """The phone's bars hiding while scrolling change only the height: the charts are not redrawn, a new width redraws them."""
+    page.set_viewport_size({"width": 390, "height": 700})
+    open_app(page)
+    page.click("#demo-try")
+    page.locator("#chart svg").first.wait_for()
+    page.locator("#chart svg").first.evaluate("s => { s.dataset.old = '1'; }")
+    page.set_viewport_size({"width": 390, "height": 760})
+    page.wait_for_timeout(400)
+    assert page.locator("#chart svg[data-old]").count() == 1
+    page.set_viewport_size({"width": 420, "height": 760})
+    page.locator("#chart svg[data-old]").wait_for(state="detached")
+
+
 def test_csv_import_states_the_decimal_separator(page):
     """The CSV dialog starts with the regional format's decimal separator, and changing it changes the amounts."""
     page.add_init_script("localStorage.setItem('abt-locale', 'es-ES')")

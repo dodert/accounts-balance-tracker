@@ -146,6 +146,8 @@
   "account.uncovered_fix": "Añadir esa aportación",
   "account.balance_uncovered": "⚠ No hay ninguna aportación en esta fecha o antes: añade el dinero que pusiste (Aportaciones, más abajo) o la ganancia saldrá mal.",
   "update.uncovered": "⚠ Sin aportación en esta fecha o antes",
+  "update.decimal": "Decimales con «{mark}», según tu formato regional (⚙).",
+  "update.invalid": "Hay importes que no se pueden leer: están marcados en rojo.",
   "accounts.search": "Buscar: cuenta, entidad, tipo",
   "accounts.search_count": "{n} de {total}",
   "totals.combined": "Total en {currency}, todas las monedas",
