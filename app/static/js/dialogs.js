@@ -12,6 +12,26 @@ export function setError(el, err) {
   el.hidden = !err;
 }
 
+// The account dialog's errors. One from an "Add" row shows under that row (#237): the dialog's own error is at its
+// end, out of sight on a phone, so Add looked dead.
+function clearErrors() {
+  setError($("#account-error"), null);
+  for (const el of $$("#account-dlg .add-error")) el.remove();
+}
+
+function addError(button, err) {
+  const row = button.closest(".row");
+  let el = row.nextElementSibling;
+  if (!el?.classList.contains("add-error")) {
+    el = document.createElement("p");
+    el.className = "error add-error";
+    el.setAttribute("role", "alert");
+    row.after(el);
+  }
+  setError(el, err);
+  el.scrollIntoView({ block: "nearest" });
+}
+
 export async function openAccount(id) {
   const account = id === null ? null : state.accounts.find((a) => a.id === id);
   state.editing = account;
@@ -28,7 +48,9 @@ export async function openAccount(id) {
   form.archived.checked = account?.archived ?? false;
   $("#account-delete").hidden = !account;
   $("#balances-section").hidden = !account;
-  setError($("#account-error"), null);
+  clearErrors();
+  // The amounts show the decimal separator they take (#237): on a phone the keypad may offer the other one
+  for (const id of ["#nb-amount", "#nc-amount", "#nm-amount", "#nr-amount"]) $(id).placeholder = amountText(0);
   if (account) {
     setDate($("#nb-date"), today());
     $("#nb-amount").value = "";
@@ -329,11 +351,11 @@ export function initDialogs() {
       $("#nb-amount").value = "";
       $("#nb-note").value = "";
       markClean($("#nb-add").parentElement);
-      setError($("#account-error"), null);
+      clearErrors();
       await Promise.all([loadBalances(), refresh()]);
       renderContributions();
     } catch (err) {
-      setError($("#account-error"), err);
+      addError($("#nb-add"), err);
     }
   });
   $("#nm-add").addEventListener("click", async () => {
@@ -345,11 +367,11 @@ export function initDialogs() {
       $("#nm-amount").value = "";
       $("#nm-desc").value = "";
       markClean($("#nm-add").parentElement);
-      setError($("#account-error"), null);
+      clearErrors();
       await refresh();
       renderMilestones();
     } catch (err) {
-      setError($("#account-error"), err);
+      addError($("#nm-add"), err);
     }
   });
 
@@ -373,11 +395,11 @@ export function initDialogs() {
       $("#nc-amount").value = "";
       $("#nc-note").value = "";
       markClean($("#nc-add").parentElement);
-      setError($("#account-error"), null);
+      clearErrors();
       await refresh();
       renderContributions();
     } catch (err) {
-      setError($("#account-error"), err);
+      addError($("#nc-add"), err);
     }
   });
   $("#nr-frequency").addEventListener("change", () => {
@@ -399,11 +421,11 @@ export function initDialogs() {
       if (state.editingSchedule) await api(`/api/schedules/${state.editingSchedule}`, { method: "PUT", json });
       else await api(`/api/accounts/${state.editing.id}/schedules`, { json });
       resetRecurringForm();
-      setError($("#account-error"), null);
+      clearErrors();
       await refresh();
       renderContributions();
     } catch (err) {
-      setError($("#account-error"), err);
+      addError($("#nr-save"), err);
     }
   });
   $("#recurring-list").addEventListener("click", async (e) => {

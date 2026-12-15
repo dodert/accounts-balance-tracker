@@ -745,6 +745,30 @@ def test_update_balances_marks_a_wrong_amount_in_its_own_row_on_a_phone(page):
     assert {"account_id": 1, "amount": 12345600} in req.value.post_data_json["items"]
 
 
+def test_a_wrong_amount_in_an_add_row_shows_its_error_under_that_row(page):
+    """In the account dialog, a wrong amount on Add shows the error under its row, in view; the field shows the separator."""
+    page.set_viewport_size({"width": 390, "height": 700})
+    page.add_init_script("localStorage.setItem('abt-locale', 'es-ES')")
+    open_app(page)
+    page.request.post("/api/accounts", data={"name": "Savings", "type": "cash"})
+    open_app(page)
+    page.locator("#accounts-table tbody tr", has_text="Savings").click()
+    page.locator("#account-dlg[open]").wait_for()
+    assert page.locator("#nb-amount").get_attribute("placeholder") == "0,00"
+    page.fill("#nb-amount", "1234.56")
+    page.click("#nb-add")
+    error = page.locator("#balances-section .add-balance + .add-error")
+    error.wait_for()
+    assert "1234.56" in error.inner_text()
+    box = error.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 700
+    page.fill("#nb-amount", "1234,56")
+    with page.expect_request(lambda r: r.url.endswith("/balances") and r.method == "POST") as sent:
+        page.click("#nb-add")
+    assert sent.value.post_data_json["amount"] == 12345600
+    error.wait_for(state="detached")
+
+
 def test_a_height_only_resize_does_not_redraw_the_charts(page):
     """The phone's bars hiding while scrolling change only the height: the charts are not redrawn, a new width redraws them."""
     page.set_viewport_size({"width": 390, "height": 700})
