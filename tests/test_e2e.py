@@ -1010,7 +1010,8 @@ def test_add_a_car_loan_charged_to_an_account(page):
     open_app(page)
     page.request.post("/api/accounts", data={"name": "Checking", "institution": "Aurora"})
     page.reload()
-    page.locator("#mortgages-empty").wait_for()
+    # "No loans" is in the page from the start: wait for the accounts, which fill the loan's account list
+    page.locator("#accounts-table tbody tr", has_text="Checking").wait_for()
     page.click("#add-mortgage-btn")
     form = page.locator("#mortgage-form")
     form.locator("input[name=name]").fill("Car")
