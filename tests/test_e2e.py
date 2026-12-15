@@ -636,6 +636,35 @@ def test_change_the_language(page):
     page.locator("#update-btn", has_text="Actualizar").wait_for()
 
 
+def test_language_format_and_time_zone_follow_the_user_not_the_browser(page, browser, server):
+    """Chosen in one browser, the language, format and time zone are used in another one (kept in the database)."""
+    open_app(page)
+    page.click("#settings-btn")
+    page.locator("#lang-select option[value=es]").wait_for(state="attached")
+    page.select_option("#lang-select", "es")
+    page.select_option("#locale-select", "de-DE")
+    page.select_option("#tz-select", "Pacific/Auckland")
+    page.click("#settings-form button[type=submit]")
+    page.locator("#update-btn", has_text="Actualizar").wait_for()
+    assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
+        "saved": True, "lang": "es", "locale": "de-DE", "time_zone": "Pacific/Auckland"}
+    other = browser.new_context(base_url=server)
+    tab = other.new_page()
+    tab.goto("/")
+    tab.locator("#update-btn", has_text="Actualizar").wait_for()
+    assert tab.evaluate("[localStorage.getItem('abt-locale'), localStorage.getItem('abt-tz')]") == ["de-DE", "Pacific/Auckland"]
+    other.close()
+
+
+def test_the_first_browser_stores_its_own_preferences(page):
+    """With nothing stored yet, the page stores this browser's language, format and time zone."""
+    page.add_init_script("localStorage.setItem('abt-lang', 'es'); localStorage.setItem('abt-locale', 'en-US')")
+    open_app(page)
+    page.locator("#update-btn", has_text="Actualizar").wait_for()
+    assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
+        "saved": True, "lang": "es", "locale": "en-US", "time_zone": ""}
+
+
 def test_the_page_sends_its_local_date(page):
     """Each API call carries the browser's own date, which the server uses as "today"."""
     with page.expect_request(lambda r: "/api/" in r.url) as first:

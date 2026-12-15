@@ -103,6 +103,11 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
 - **Time** (#72, #92): the server always runs in UTC (`use_utc()` forces it, `TZ` is not offered). The user's dates
   use the browser's time zone or the one chosen in ⚙ (`localStorage` `abt-tz`), sent as `X-Local-Date`
   (`?local_date=` on downloads).
+- **Preferences** (#239): language, regional format and time zone are stored in the user's `app_settings`
+  (`/api/preferences`) and win on load; `localStorage` (`abt-lang`, `abt-locale`, `abt-tz`) is only the browser's
+  copy. The first browser with nothing stored saves its own. The chart background setting stays per browser.
+- **Mobile** (#237): errors of a field show next to it (Update balances rows, the account dialog's Add rows), never
+  only at the end of a long dialog; charts redraw only when the width changes (phones resize the height on scroll).
 - **Amounts** (#94, #120): integers in ten-thousandths in the API, and the JS works in them too (exact up to 2^53).
   Totals and charts show the currency's usual decimals, one balance shown or edited up to 4; sums keep 4 decimals and
   round only when shown; more than 4 typed or in a CSV are rounded half up (a JSON file with more is refused). The

@@ -88,7 +88,7 @@
   "import.more": "…y {n} más",
   "settings.title": "Ajustes",
   "settings.language": "Idioma",
-  "settings.language_hint": "Se guarda en este navegador.",
+  "settings.language_hint": "El idioma, el formato y la zona horaria se guardan con tus datos, así que te siguen en cualquier navegador.",
   "error.amount": "Importe no válido: {value}",
   "error.amount_required": "Introduce el saldo.",
   "login.username": "Usuario",

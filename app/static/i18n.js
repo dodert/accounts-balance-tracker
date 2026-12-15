@@ -23,7 +23,7 @@ function savedLang() {
 }
 
 function setLang(code) {
-  try { localStorage.setItem(LANG_KEY, code); } catch {}
+  try { localStorage.setItem(LANG_KEY, code || DEFAULT_LANG); } catch {}
 }
 
 // Regional format for dates and numbers (es-ES, en-GB, en-US...), chosen apart from the

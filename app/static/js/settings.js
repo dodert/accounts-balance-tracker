@@ -10,6 +10,20 @@ import { REGIONAL_LOCALES } from "./format.js";
 import { setTrendMode, state } from "./state.js";
 import { loadTotals } from "./totals.js";
 
+// Language, format and time zone are kept with the user's data (#239), so they follow the user to any browser; the
+// browser keeps a copy (localStorage) so other pages, and this one before asking, start with them. The first browser
+// to load the page after this change stores its own.
+const currentPreferences = () => ({ lang: savedLang(), locale: savedLocale(), time_zone: savedTimeZone() });
+export const savePreferences = () => api("/api/preferences", { method: "PUT", json: currentPreferences() });
+
+export async function loadPreferences() {
+  const prefs = await api("/api/preferences");
+  if (!prefs.saved) return savePreferences();
+  setLang(prefs.lang);
+  setLocale(prefs.locale);
+  setTimeZone(prefs.time_zone);
+}
+
 export function renderLocaleOptions() {
   const names = new Intl.DisplayNames([i18n.lang], { type: "language" });
   const sample = (code) => new Intl.DateTimeFormat(code, { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 11, 31)))
@@ -103,6 +117,7 @@ export function initSettings() {
     setLang($("#lang-select").value);
     setLocale($("#locale-select").value);
     setTimeZone($("#tz-select").value);
+    await savePreferences();
     setTrendMode($("#trend-select").value);
     if ($("#changelog-auto-setting").checked !== changelogAuto) { // kept with the user's data (#205)
       await api("/api/changelog/state", { method: "PUT", json: { auto: $("#changelog-auto-setting").checked } });

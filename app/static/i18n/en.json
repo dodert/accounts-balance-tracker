@@ -88,7 +88,7 @@
   "import.more": "…and {n} more",
   "settings.title": "Settings",
   "settings.language": "Language",
-  "settings.language_hint": "Saved in this browser.",
+  "settings.language_hint": "Language, format and time zone are saved with your data, so they follow you to any browser.",
   "error.amount": "Invalid amount: {value}",
   "error.amount_required": "Enter the balance.",
   "login.username": "User",
