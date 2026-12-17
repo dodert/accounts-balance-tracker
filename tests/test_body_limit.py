@@ -1,4 +1,6 @@
 """Request bodies over the limit are refused before the app stores them (#163)."""
+from datetime import date, timedelta
+
 from fastapi.testclient import TestClient
 
 from app import middleware
@@ -8,8 +10,11 @@ from .test_multi_user import fast_argon2, make_app  # noqa: F401  (fixture used 
 
 
 def csv_of(size: int) -> bytes:
-    rows = b"account,date,amount\n"
-    return rows + b"Savings,2020-01-01,1\n" * ((size - len(rows)) // 21 + 1)
+    """A CSV of at least `size` bytes: one balance a day of one account (a date can't repeat)."""
+    rows, start = [b"account,date,amount"], date(1800, 1, 1)
+    while sum(len(r) + 1 for r in rows) < size:
+        rows.append(f"Savings,{start + timedelta(days=len(rows))},1".encode())
+    return b"\n".join(rows) + b"\n"
 
 
 def test_big_json_body_is_refused(client):

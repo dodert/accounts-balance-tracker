@@ -8,15 +8,17 @@ and "1.234"; with a point, "1,234.56" and "1,234". Dates YYYY-MM-DD or DD/MM/YYY
 
 An account is found by its name and institution (names are unique per institution). Without an
 institution in the row, an account with that name is used if there is only one, or the one without
-an institution.
+an institution. The import replaces all the balances of the accounts in the file (#221); the JSON file is the full
+copy that merges or replaces everything.
 """
 import csv
 import io
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .models import Account, AccountType, Balance
@@ -103,20 +105,26 @@ def detect_delimiter(header: str) -> str:
     return max((";", ",", "\t"), key=header.count)
 
 
-MAX_LISTED = 200  # duplicates listed in the answer; the count is always the full one
+MAX_ERRORS = 50  # error lines listed when a file is refused
 # New accounts one CSV file can create: far more than anyone has, and it keeps one import short (#172)
 MAX_NEW_ACCOUNTS = 1000
-
-
-def _label(account: Account) -> str:
-    return f"{account.name} ({account.institution})" if account.institution else account.name
 
 
 class TooManyAccounts(Exception):
     """The whole file is refused, not just a line."""
 
 
-def import_csv(db: Session, data: bytes, default_currency: str, decimal: str = ".") -> dict:
+def import_csv(db: Session, data: bytes, default_currency: str, decimal: str = ".",
+               before_change: Callable[[], None] = lambda: None, chosen: set[int] | None = None,
+               preview: bool = False) -> dict:
+    """Replace the balances of the accounts in the file with the file's (#221): every balance those accounts had is
+    deleted; other accounts, and the accounts' milestones and contributions, are not touched. Missing accounts are
+    created. All or nothing: a file with any error changes nothing (ValueError listing the lines).
+
+    The accounts are numbered in the order they first appear in the file. `preview` changes nothing and returns
+    them, with what each one has now and what the file has, so the user chooses; `chosen` (those numbers; None = all)
+    imports only those, the file's rows of the others are left out. `before_change` runs once the whole file is
+    checked, before anything changes (the caller's backup)."""
     text = decode(data)
     delimiter = detect_delimiter(text.split("\n", 1)[0])
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
@@ -129,23 +137,29 @@ def import_csv(db: Session, data: bytes, default_currency: str, decimal: str = "
         raise ValueError(f"Missing columns: {', '.join(sorted(missing))}")
 
     # By lower-case name, so each row's lookup takes the same time however many accounts the file creates (a scan of
-    # every account made a file with many new names quadratic: #172)
-    accounts: dict[str, list[Account]] = {}
+    # every account made a file with many new names quadratic: #172). New accounts are plain dicts until applied.
+    accounts: dict[str, list] = {}
     for existing in db.scalars(select(Account)):
         accounts.setdefault(existing.name.lower(), []).append(existing)
 
-    def find(name: str, institution: str) -> Account | None:
+    def institution_of(account) -> str:
+        return (account.institution if isinstance(account, Account) else account["institution"]) or ""
+
+    def find(name: str, institution: str):
         same = accounts.get(name.lower(), [])
         if institution:
-            return next((a for a in same if (a.institution or "").lower() == institution.lower()), None)
+            return next((a for a in same if institution_of(a).lower() == institution.lower()), None)
         if len(same) > 1:
-            same = [a for a in same if not a.institution]
+            same = [a for a in same if not institution_of(a)]
             if not same:
                 raise ValueError(f"there are several accounts named '{name}': add the institution")
         return same[0] if same else None
 
-    result = {"accounts_created": 0, "balances_created": 0, "duplicates_count": 0, "duplicates": [], "errors": []}
-    known: dict[int, set[date]] = {}  # days with a balance, per account (in the database or added from the file)
+    # First the whole file is read and checked, without changing anything
+    rows: list[tuple] = []  # (account, day, amount, note): account is an Account or a new account's dict
+    seen: dict[int, set[date]] = {}  # days in the file, per account (by id(account))
+    new_accounts: list[dict] = []
+    errors: list[str] = []
     for line, row in enumerate(reader, start=2):
         if not any(cell.strip() for cell in row):
             continue
@@ -159,7 +173,7 @@ def import_csv(db: Session, data: bytes, default_currency: str, decimal: str = "
             institution = unsafe_text(cell("institution"))[:100]
             account = find(name, institution)
             if account is None:
-                if result["accounts_created"] >= MAX_NEW_ACCOUNTS:
+                if len(new_accounts) >= MAX_NEW_ACCOUNTS:
                     raise TooManyAccounts(f"The file creates more than {MAX_NEW_ACCOUNTS} accounts")
                 kind = cell("type").lower() or "bank"
                 currency = (cell("currency") or default_currency).upper()
@@ -167,27 +181,74 @@ def import_csv(db: Session, data: bytes, default_currency: str, decimal: str = "
                     raise ValueError(f"unknown type '{kind}'")
                 if not re.fullmatch(r"[A-Z]{3}", currency):
                     raise ValueError(f"invalid currency '{currency}'")
-                account = Account(name=name, type=AccountType(kind), currency=currency,
-                                  institution=institution or None, archived=False,
-                                  available_from=parse_date(cell("available_from")) if cell("available_from") else None)
-                db.add(account)
-                db.flush()
+                account = {"name": name, "type": AccountType(kind), "currency": currency,
+                           "institution": institution or None,
+                           "available_from": parse_date(cell("available_from")) if cell("available_from") else None}
                 accounts.setdefault(name.lower(), []).append(account)
-                known[account.id] = set()  # new: no balances yet
-                result["accounts_created"] += 1
-            note = unsafe_text(cell("note"))[:300] or None
-            if account.id not in known:
-                known[account.id] = set(db.scalars(select(Balance.date).where(Balance.account_id == account.id)))
-            if day in known[account.id]:
-                # Never overwritten: the balance already there stays, and the row is reported
-                result["duplicates_count"] += 1
-                if len(result["duplicates"]) < MAX_LISTED:
-                    result["duplicates"].append(f"Line {line}: {_label(account)}: there is already a balance on {day.isoformat()}")
-                continue
-            db.add(Balance(account_id=account.id, date=day, amount=amount, note=note))
-            known[account.id].add(day)
-            result["balances_created"] += 1
+                new_accounts.append(account)
+            days = seen.setdefault(id(account), set())
+            if day in days:
+                raise ValueError(f"{_label(account)}: the file has two balances on {day.isoformat()}")
+            days.add(day)
+            rows.append((account, day, amount, unsafe_text(cell("note"))[:300] or None))
         except ValueError as exc:
-            result["errors"].append(f"Line {line}: {exc}")
+            errors.append(f"Line {line}: {exc}")
+    if errors:
+        more = f"\n... and {len(errors) - MAX_ERRORS} more" if len(errors) > MAX_ERRORS else ""
+        raise ValueError("Nothing was imported. Fix these lines and import the file again:\n"
+                         + "\n".join(errors[:MAX_ERRORS]) + more)
+
+    in_file = accounts_in(rows)
+    if preview:
+        return {"accounts": [summary(db, number, account, [r for r in rows if r[0] is account])
+                             for number, account in enumerate(in_file)]}
+    if chosen is not None:
+        if unknown := chosen - set(range(len(in_file))):
+            raise ValueError(f"Unknown accounts in the file: {sorted(unknown)}")
+        keep = {id(a) for number, a in enumerate(in_file) if number in chosen}
+        rows = [r for r in rows if id(r[0]) in keep]
+        new_accounts = [a for a in new_accounts if id(a) in keep]
+
+    # Then it replaces, all in one commit
+    before_change()
+    created: dict[int, Account] = {}
+    for new in new_accounts:
+        created[id(new)] = Account(**new, archived=False)
+        db.add(created[id(new)])
+    db.flush()
+    replaced = [a for a in accounts_in(rows) if isinstance(a, Account)]
+    deleted = 0
+    if replaced:
+        deleted = db.execute(delete(Balance).where(Balance.account_id.in_([a.id for a in replaced]))).rowcount
+    for account, day, amount, note in rows:
+        target = account if isinstance(account, Account) else created[id(account)]
+        db.add(Balance(account_id=target.id, date=day, amount=amount, note=note))
     db.commit()
-    return result
+    return {"accounts_created": len(new_accounts), "accounts_replaced": len(replaced),
+            "balances_deleted": deleted, "balances_created": len(rows)}
+
+
+def summary(db: Session, number: int, account, rows: list[tuple]) -> dict:
+    """What an account has now and what the file brings, for the user to choose (#221)."""
+    days = sorted(r[1] for r in rows)
+    out = {"number": number, "new": not isinstance(account, Account), "balances_now": 0, "first_now": None,
+           "last_now": None, "balances_in_file": len(days), "first_in_file": days[0], "last_in_file": days[-1]}
+    if isinstance(account, Account):
+        out |= {"name": account.name, "institution": account.institution, "account_id": account.id}
+        count, first, last = db.execute(select(func.count(), func.min(Balance.date), func.max(Balance.date))
+                                        .where(Balance.account_id == account.id)).one()
+        out |= {"balances_now": count, "first_now": first, "last_now": last}
+    else:
+        out |= {"name": account["name"], "institution": account["institution"], "account_id": None}
+    return out
+
+
+def accounts_in(rows: list[tuple]) -> list:
+    """The accounts of the rows, each once, in the file's order."""
+    return list({id(row[0]): row[0] for row in rows}.values())
+
+
+def _label(account) -> str:
+    name, institution = (account.name, account.institution) if isinstance(account, Account) else (
+        account["name"], account["institution"])
+    return f"{name} ({institution})" if institution else name

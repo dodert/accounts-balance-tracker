@@ -910,7 +910,7 @@ def test_a_csv_import_does_not_stop_the_app(setup, monkeypatch):
 
     def slow_import(*_args):
         time.sleep(0.5)
-        return {"accounts_created": 0, "balances_created": 0, "duplicates_count": 0, "duplicates": [], "errors": []}
+        return {"accounts_created": 0, "accounts_replaced": 0, "balances_deleted": 0, "balances_created": 0}
     monkeypatch.setattr(main, "import_csv", slow_import)
 
     async def run():

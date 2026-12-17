@@ -87,8 +87,10 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
 - **Import / export** (#67): "Export everything (JSON)" is the full, versioned copy (accounts with all fields,
   balances, milestones, contributions); the CSV is only a table of balances and stays that way (no milestones, by choice). Import
   JSON has two modes: *merge* never overwrites: it skips what already exists (same account and date, same milestone)
-  and lists it; *replace* asks for confirmation and makes a backup first (`before-import`, newest 3 kept). CSV import
-  behaves like merge. A file with any error changes nothing.
+  and lists it; *replace* asks for confirmation and makes a backup first (`before-import`, newest 3 kept).
+  A file with any error changes nothing. **CSV import replaces** (#221): a preview lists the file's accounts (now vs
+  file), the user ticks which; each ticked account's balances are all deleted and replaced by the file's (backup first,
+  confirmation); unticked ones and everything that isn't a balance stay.
 - **Reads** (#68): balances are read as plain rows with window queries (`history.py`), never as ORM objects; this
   took `/api/accounts` from 2.1 s to 0.2 s with 104k balances. No `/api/dashboard` endpoint (decided: not needed).
 - **Encrypted per-user DB**: every commit re-encrypts and fsyncs the whole file, so batch writes in one commit.
