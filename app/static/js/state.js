@@ -8,11 +8,17 @@ export const INVESTMENT_TYPES = ["investment", "pension", "crypto"];
 export const ALL_CURRENCIES = "*";
 // CONVERTED: every account converted into the default currency (every date at today's rate), on one chart
 export const CONVERTED = "=";
-export const state = { about: null, accounts: [], milestones: [], contributions: [], schedules: [], mortgages: [], histories: [], ownHistories: [], currencies: [], mode: "amounts", currency: null, editing: null, maximized: null, group: savedGroup(), trendMode: savedTrendMode() };
+export const state = { about: null, accounts: [], milestones: [], contributions: [], schedules: [], mortgages: [], histories: [], ownHistories: [], currencies: [], mode: "amounts", currency: null, editing: null, maximized: null, group: savedGroup(), boxes: savedBoxes(), trendMode: savedTrendMode() };
 
 // Chart grouping (by account or by institution), remembered in this browser
 export function savedGroup() {
   try { return localStorage.getItem("abt-group") === "institution" ? "institution" : "account"; } catch { return "account"; }
+}
+
+// The accounts of each institution together in one box, in the list and the charts (#243; groups.js), remembered in
+// this browser
+export function savedBoxes() {
+  try { return localStorage.getItem("abt-boxes") === "1"; } catch { return false; }
 }
 
 // What the chart's background compares (#148): "gain" (the default) = the value minus what was contributed, for

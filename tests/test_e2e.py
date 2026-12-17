@@ -585,6 +585,58 @@ def test_a_date_range_zooms_the_charts_without_changing_what_they_compute(page):
     page.locator("#chart .chart-empty").wait_for()
 
 
+def test_group_by_institution_puts_each_institutions_accounts_in_one_box(page):
+    """'Group by institution' boxes the accounts of each institution in the list and the charts, follows the search and is remembered."""
+    open_app(page)
+    page.click("#demo-try")
+    page.wait_for_selector("#multiples .mini")
+    assert page.locator("#accounts-table tbody.inst-box").count() == 0
+    page.check("#institution-boxes")
+    page.wait_for_selector("#accounts-table tbody.inst-box")
+    # Institutions in alphabetical order, the accounts without one last; the accounts in alphabetical order too
+    open_samples = [s for s in SAMPLES if s.closed_month is None]
+    institutions = sorted({s.institution for s in open_samples if s.institution}, key=str.lower)
+    names = page.locator("#accounts-table .box-head .box-name").all_text_contents()
+    assert names == [*institutions, "No institution"]
+    assert page.locator("#accounts-table tbody tr[data-id]").count() == len(open_samples)
+    northwind = page.locator("#accounts-table tbody.inst-box", has_text="Northwind Brokers")
+    assert northwind.locator("tr[data-id] .t").all_text_contents() == ["Index fund", "Stock options", "US stocks"]
+    head = northwind.locator(".box-head").inner_text()
+    assert "3 accounts" in head and "€" in head and "$" in head  # one total per currency
+    # The small charts, every currency converted into EUR: the same boxes, in the same order, each card in its
+    # institution's; the list's boxes with more than one currency also show their total in EUR
+    page.select_option("#chart-currency", "=")
+    page.wait_for_selector("#chart-note:not([hidden])")
+    page.wait_for_selector("#multiples .inst-box")
+    assert "≈" in northwind.locator(".box-head").inner_text()
+    assert page.locator("#multiples .inst-box .box-name").all_text_contents() == names
+    box = page.locator("#multiples .inst-box", has_text="Northwind Brokers")
+    assert box.locator(".mini").count() == 3 and "3 accounts" in box.locator(".box-heading").inner_text()
+    assert page.locator("#multiples > .mini").count() == 0
+    # A row still opens its account
+    northwind.locator("tr[data-id]", has_text="Index fund").click()
+    page.wait_for_selector("#account-dlg[open]")
+    page.keyboard.press("Escape")
+    # The search dims the boxes with no account that matches, and marks the institution
+    page.fill("#account-search", "northwind")
+    page.wait_for_selector("#accounts-table tbody.inst-box.dim")
+    assert "dim" not in northwind.get_attribute("class")
+    assert northwind.locator(".box-head mark").text_content() == "Northwind"
+    assert page.locator("#multiples .inst-box:not(.dim)").count() == 1
+    page.fill("#account-search", "")
+    # Remembered on reload; summing per institution on the chart draws no boxes; unchecking takes them away
+    page.reload()
+    page.wait_for_selector("#multiples .inst-box")
+    assert page.is_checked("#institution-boxes")
+    page.select_option("#chart-group", "institution")
+    page.wait_for_function("() => !document.querySelector('#multiples .inst-box')")
+    page.select_option("#chart-group", "account")
+    page.wait_for_selector("#multiples .inst-box")
+    page.uncheck("#institution-boxes")
+    page.wait_for_function("() => !document.querySelector('#multiples .inst-box, #accounts-table tbody.inst-box')")
+    assert page.locator("#accounts-table tbody tr[data-id]").count() == len(open_samples)
+
+
 def test_the_accounts_search_dims_the_charts_of_accounts_that_dont_match(page):
     """Searching the accounts dims the small charts, % lines and groups that don't match and marks the match; Esc restores them."""
     open_app(page)

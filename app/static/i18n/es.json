@@ -38,6 +38,7 @@
   "chart.zoom_hint": "Arrastra sobre una gráfica para ampliar esas fechas",
   "accounts.title": "Cuentas",
   "accounts.show_archived": "Mostrar archivadas",
+  "accounts.boxes": "Agrupar por entidad",
   "accounts.archived": "archivada",
   "accounts.empty": "Aún no hay cuentas. Añade una con \"+ Cuenta\" o importa un CSV.",
   "column.name": "Cuenta",

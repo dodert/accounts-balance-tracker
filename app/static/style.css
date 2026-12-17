@@ -165,6 +165,16 @@ button.icon { padding: .1rem .45rem; font-size: .8rem; }
 .grid-legend { grid-column: 1 / -1; margin-top: 0; color: var(--muted); }
 /* One small chart per account, each with its own scale */
 .multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .75rem; margin-top: 1rem; }
+/* The accounts of each institution together in one box (#243): the cards inside it keep the grid's columns */
+.inst-box { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: 10px; padding: .5rem .6rem .6rem;
+  background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.inst-box .box-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: .6rem; }
+.inst-box .mini { background: var(--surface); }
+.box-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .7rem; margin: 0 0 .45rem; font-size: .95rem; font-weight: 600; }
+.box-heading .box-count { color: var(--muted); font-size: .8rem; font-weight: 400; }
+.box-heading .box-total { margin-left: auto; font-variant-numeric: tabular-nums; text-align: right; }
+.box-heading .box-converted { color: var(--muted); font-weight: 400; font-size: .85em; }
+.inst-box.dim > .box-heading, #accounts-table tbody.dim .box-head { opacity: .45; }
 .mini { border: 1px solid var(--border); border-radius: 8px; padding: .6rem .6rem .2rem; min-width: 0; }
 .mini-head { display: flex; align-items: center; gap: .4rem; }
 .mini-name { flex: 1; font-weight: 600; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -232,6 +242,15 @@ table.data .t { font-weight: 600; }
 #accounts-table tbody tr { cursor: pointer; }
 #accounts-table tbody tr:hover td, #accounts-table tbody tr:focus-visible td { background: var(--bg); }
 #accounts-table tr.archived td { color: var(--muted); }
+/* Boxes per institution (#243): each <tbody> framed, with a gap before the next one, and its heading tinted */
+#accounts-table.boxed tbody.inst-box { border: 1px solid var(--border); }
+#accounts-table tbody.box-gap td { border: none; padding: 0; height: .8rem; }
+#accounts-table.boxed tbody.inst-box tr:last-child td { border-bottom: none; }
+#accounts-table .box-head th { position: static; padding: .45rem .6rem; color: var(--text); white-space: normal;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+/* When the table scrolls sideways (narrow screens), the heading stays within the visible width */
+#accounts-table .box-head .box-heading { margin: 0; position: sticky; left: .6rem; max-width: calc(100cqi - 1.4rem); }
+#accounts-table .box-head:hover th { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 /* Search: the accounts that do not match fade out, the ones that do keep their place */
 .search { min-width: 0; width: 16rem; max-width: 100%; padding: .3rem .55rem; font-size: .9rem; }
 #accounts-table tr { transition: opacity .15s; }
