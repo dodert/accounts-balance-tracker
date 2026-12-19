@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.56.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.55.0...v0.56.0) (2026-12-19)
+
+
+### Features
+
+* keep 'Group by institution' with the user's preferences ([d4fd6ab](https://github.com/dodert/accounts-balance-tracker/commit/d4fd6ab2601c2815b0af7cf0e09fc6da747e21e1)), closes [#243](https://github.com/dodert/accounts-balance-tracker/issues/243)
+* show each institution's accounts together in one box, in the list and the charts ([f6998a5](https://github.com/dodert/accounts-balance-tracker/commit/f6998a5101dd9a5978f847ed90701284d3d36b8a))
+* show each institution's accounts together in one box, in the list and the charts ([a981eae](https://github.com/dodert/accounts-balance-tracker/commit/a981eaec68e6e01c995a5d88f08529949aa5eb7f)), closes [#243](https://github.com/dodert/accounts-balance-tracker/issues/243)
+
 ## [0.55.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.54.0...v0.55.0) (2026-12-15)
 
 
