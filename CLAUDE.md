@@ -162,8 +162,8 @@ The review (issues #66-#73, then #92-#105; PRs #74-#106) settled these. Don't un
 - **Date zoom** (#223): "Dates…" in the range selector (or dragging on a chart) only crops what is drawn
   (`drawChart`'s `view`, clipped lines, the scale fits the dates shown) and the table rows; the history loaded is the
   whole one, so colours, start, "since the start", gain and totals are the same as with "All". Not on the mortgages chart.
-- **Boxes per institution** (#243): "Group by institution" (checkbox above the accounts list, `localStorage`
-  `abt-boxes`) only places each institution's accounts together in a box (list: one `<tbody>` per institution;
+- **Boxes per institution** (#243): "Group by institution" (checkbox above the accounts list, stored in
+  `/api/preferences` as `institution_boxes`, like #239; `localStorage` `abt-boxes` is the browser's copy) only places each institution's accounts together in a box (list: one `<tbody>` per institution;
   *Amounts* by account: a section of cards), headed by name, number of accounts and total per currency (≈ converted
   with "All in EUR"). Alphabetical, no institution last; always open. Summing per institution stays the chart's *Group by*.
 - **Mobile app**: parked. A sync would need UUIDs, `updated_at` with soft deletes and `/api/sync` in every database.

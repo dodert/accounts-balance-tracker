@@ -2,10 +2,11 @@
 import { api } from "./api.js";
 import { accountSinceCell, renderChart } from "./charts.js";
 import { openAccount } from "./dialogs.js";
-import { $, $$, esc } from "./dom.js";
+import { $, $$, esc, showError } from "./dom.js";
 import { changeCell, exactMoney, fmtDate, lockBadge, uncoveredBadge } from "./format.js";
 import { boxHeading, institutionBoxes, setBoxes, sumsByCurrency } from "./groups.js";
 import { accountMatches, highlight, searchTerm } from "./search.js";
+import { savePreferences } from "./settings.js";
 import { state } from "./state.js";
 
 // --- Accounts ---
@@ -96,6 +97,8 @@ export function initAccounts() {
     setBoxes(e.target.checked);
     renderAccounts();
     renderChart();
+    // Kept with the user's preferences, so it follows them to any browser (like the language, #239)
+    savePreferences().catch(showError);
   });
   // The charts are drawn again from the data already loaded (nothing is fetched), once per frame at most
   let frame = 0;

@@ -637,6 +637,24 @@ def test_group_by_institution_puts_each_institutions_accounts_in_one_box(page):
     assert page.locator("#accounts-table tbody tr[data-id]").count() == len(open_samples)
 
 
+def test_group_by_institution_follows_the_user_not_the_browser(page, browser, server):
+    """'Group by institution' checked in one browser is on in another one too (kept with the user's preferences)."""
+    open_app(page)
+    page.evaluate("fetch('/api/accounts', {method: 'POST', headers: {'Content-Type': 'application/json'},"
+                  " body: JSON.stringify({name: 'Savings', institution: 'Bank', currency: 'EUR', type: 'savings'})})")
+    page.reload()
+    page.wait_for_selector("#accounts-table tbody tr[data-id]")
+    with page.expect_response(lambda r: r.url.endswith("/api/preferences") and r.request.method == "PUT"):
+        page.check("#institution-boxes")
+    assert page.evaluate("fetch('/api/preferences').then((r) => r.json())")["institution_boxes"] is True
+    other = browser.new_context(base_url=server)
+    tab = other.new_page()
+    tab.goto("/")
+    tab.wait_for_selector("#accounts-table tbody.inst-box")
+    assert tab.is_checked("#institution-boxes")
+    other.close()
+
+
 def test_the_accounts_search_dims_the_charts_of_accounts_that_dont_match(page):
     """Searching the accounts dims the small charts, % lines and groups that don't match and marks the match; Esc restores them."""
     open_app(page)
@@ -699,7 +717,7 @@ def test_language_format_and_time_zone_follow_the_user_not_the_browser(page, bro
     page.click("#settings-form button[type=submit]")
     page.locator("#update-btn", has_text="Actualizar").wait_for()
     assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
-        "saved": True, "lang": "es", "locale": "de-DE", "time_zone": "Pacific/Auckland"}
+        "saved": True, "lang": "es", "locale": "de-DE", "time_zone": "Pacific/Auckland", "institution_boxes": False}
     other = browser.new_context(base_url=server)
     tab = other.new_page()
     tab.goto("/")
@@ -714,7 +732,7 @@ def test_the_first_browser_stores_its_own_preferences(page):
     open_app(page)
     page.locator("#update-btn", has_text="Actualizar").wait_for()
     assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
-        "saved": True, "lang": "es", "locale": "en-US", "time_zone": ""}
+        "saved": True, "lang": "es", "locale": "en-US", "time_zone": "", "institution_boxes": False}
 
 
 def test_the_page_sends_its_local_date(page):

@@ -1,6 +1,6 @@
 // The accounts of the same institution shown together in one box (#243), in the accounts list and among the account
 // charts: only placed together, every account keeps its own row and chart (summing them is the charts' "By
-// institution", #9). On or off in this browser.
+// institution", #9). On or off per user (/api/preferences, settings.js), with a copy in the browser.
 import { esc } from "./dom.js";
 import { money } from "./format.js";
 import { highlight } from "./search.js";

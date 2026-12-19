@@ -15,8 +15,8 @@ export function savedGroup() {
   try { return localStorage.getItem("abt-group") === "institution" ? "institution" : "account"; } catch { return "account"; }
 }
 
-// The accounts of each institution together in one box, in the list and the charts (#243; groups.js), remembered in
-// this browser
+// The accounts of each institution together in one box, in the list and the charts (#243; groups.js): the browser's
+// copy of the user's preference (settings.js), used until it is loaded
 export function savedBoxes() {
   try { return localStorage.getItem("abt-boxes") === "1"; } catch { return false; }
 }

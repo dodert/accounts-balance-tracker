@@ -1,4 +1,4 @@
-// Settings: language, regional format, time zone, what the chart's background compares and whether a new version's
+// Settings: language, regional format, time zone, the boxes per institution, what the chart's background compares and whether a new version's
 // changes show on their own; and the list of daily backups made by the server.
 import { renderAccounts } from "./accounts.js";
 import { api, browserTimeZone, savedTimeZone, setTimeZone } from "./api.js";
@@ -7,13 +7,15 @@ import { renderDemo } from "./demo.js";
 import { $, esc } from "./dom.js";
 import { openDialog } from "./modal.js";
 import { REGIONAL_LOCALES } from "./format.js";
+import { setBoxes } from "./groups.js";
 import { setTrendMode, state } from "./state.js";
 import { loadTotals } from "./totals.js";
 
 // Language, format and time zone are kept with the user's data (#239), so they follow the user to any browser; the
 // browser keeps a copy (localStorage) so other pages, and this one before asking, start with them. The first browser
 // to load the page after this change stores its own.
-const currentPreferences = () => ({ lang: savedLang(), locale: savedLocale(), time_zone: savedTimeZone() });
+// "Group by institution" (#243) is kept there too.
+const currentPreferences = () => ({ lang: savedLang(), locale: savedLocale(), time_zone: savedTimeZone(), institution_boxes: state.boxes });
 export const savePreferences = () => api("/api/preferences", { method: "PUT", json: currentPreferences() });
 
 export async function loadPreferences() {
@@ -22,6 +24,10 @@ export async function loadPreferences() {
   setLang(prefs.lang);
   setLocale(prefs.locale);
   setTimeZone(prefs.time_zone);
+  // Stored before the boxes existed: this browser's choice is stored
+  if (prefs.institution_boxes === null || prefs.institution_boxes === undefined) return savePreferences();
+  setBoxes(prefs.institution_boxes);
+  $("#institution-boxes").checked = state.boxes;
 }
 
 export function renderLocaleOptions() {
