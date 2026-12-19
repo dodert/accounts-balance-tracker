@@ -4,6 +4,7 @@ import { $, $$, esc, showError } from "./dom.js";
 import { addBalanceFrom } from "./dialogs.js";
 import { openDialog } from "./modal.js";
 import { axisLabels, changeCell, compactMoney, exactMoney, fmtDate, fmtPct, lockBadge, money, today, uncoveredBadge } from "./format.js";
+import { boxHeading, institutionBoxes, sumsByCurrency } from "./groups.js";
 import { highlight, seriesMatches } from "./search.js";
 import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
 
@@ -712,7 +713,7 @@ export function renderBlock(h, el) {
     grid.hidden = accounts.length === 0;
     // One legend for the whole grid: every kind of line drawn on any of the small charts
     const kinds = { start: false, marker: false, milestones: false, contributed: false };
-    for (const a of accounts) {
+    const addCard = (a, parent) => {
       const card = document.createElement("div");
       // While searching the accounts, the cards of those that don't match are dimmed, like their rows (#210)
       card.className = seriesMatches(a) ? "mini" : "mini dim";
@@ -721,11 +722,25 @@ export function renderBlock(h, el) {
       const add = one ? `<button type="button" class="icon mini-add" title="${esc(t("chart.add_balance"))}" aria-label="${esc(t("chart.add_balance"))}: ${esc(a.name)}">＋</button>` : "";
       const max = `<button type="button" class="icon mini-max" title="${esc(t("chart.maximize"))}" aria-label="${esc(t("chart.maximize"))}: ${esc(a.name)}">⤢</button>`;
       card.innerHTML = accountHead(a, h, add + max, true) + `<div class="chart mini-chart"></div>`;
-      grid.appendChild(card);
+      parent.appendChild(card);
       $(".mini-max", card).addEventListener("click", () => openMaximized(a.account_id, cur));
       if (one) $(".mini-add", card).addEventListener("click", () => addBalanceFrom(a.account_id).catch(showError));
       const drawnHere = drawAccountChart($(".mini-chart", card), a, h, true);
       for (const kind in kinds) kinds[kind] ||= !!drawnHere?.[kind];
+    };
+    if (state.boxes && state.group === "account") {
+      // The cards of each institution together in one box, as in the accounts list (#243); its total is the sum of
+      // its accounts' last values in this chart's currency
+      for (const box of institutionBoxes(accounts, (a) => a.institution, (a) => a.name)) {
+        const section = document.createElement("section");
+        section.className = box.items.some((a) => seriesMatches(a)) ? "inst-box" : "inst-box dim";
+        const last = box.items.map((a) => [a.values.findLast((v) => v !== null) ?? null, cur]);
+        section.innerHTML = `<h3 class="box-heading">${boxHeading(box, sumsByCurrency(last))}</h3><div class="box-cards"></div>`;
+        grid.appendChild(section);
+        for (const a of box.items) addCard(a, $(".box-cards", section));
+      }
+    } else {
+      for (const a of accounts) addCard(a, grid);
     }
     if (accounts.length) {
       const legend = document.createElement("div");

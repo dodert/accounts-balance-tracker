@@ -38,6 +38,7 @@
   "chart.zoom_hint": "Drag on a chart to zoom into those dates",
   "accounts.title": "Accounts",
   "accounts.show_archived": "Show archived",
+  "accounts.boxes": "Group by institution",
   "accounts.archived": "archived",
   "accounts.empty": "No accounts yet. Add one with \"+ Account\", or import a CSV.",
   "column.name": "Account",
