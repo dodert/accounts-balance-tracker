@@ -6,16 +6,27 @@ import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
 
 // --- Totals ---
 
-// The big figure: available now (main colour) and, if part is not available yet, the total with it
+// The big figures: available now (main colour); if part is in investments, what is available within the days set in
+// ⚙ (#250); and if part is not available yet, the total with it. Each figure adds the previous ones, its caption
+// says what it adds. With 0 days set, investments count as available now.
 // `conv` (a box in another currency): {rate, currency} to also show each figure in the default currency, small
 // (amounts in ten-thousandths; a converted one rounded to the ten-thousandth)
 export const converted = (value, conv) => (conv ? Math.round(value * conv.rate) : null);
 export const convertedLine = (value, conv) => (conv ? `<div class="tile-converted">≈ ${esc(money(converted(value, conv), conv.currency))}</div>` : "");
-export const figures = (c, conv = null) => (c.available !== c.total ? `
+const figure = (value, currency, caption, conv, cls = "") => `<div${cls ? ` class="${cls}"` : ""}>` +
+  `<div class="tile-value">${esc(money(value, currency))}</div>${convertedLine(value, conv)}<div class="tile-caption">${esc(caption)}</div></div>`;
+export function figures(c, conv = null) {
+  const days = state.investmentDays;
+  const later = days > 0 ? (c.available_later ?? 0) : 0;
+  const locked = c.total - c.available;
+  if (!later && !locked) return `<div class="tile-value">${esc(money(c.total, c.currency))}</div>${convertedLine(c.total, conv)}`;
+  return `
       <div class="tile-figures">
-        <div><div class="tile-value">${esc(money(c.available, c.currency))}</div>${convertedLine(c.available, conv)}<div class="tile-caption">${esc(t("totals.available_now"))}</div></div>
-        <div class="tile-locked"><div class="tile-value">${esc(money(c.total, c.currency))}</div>${convertedLine(c.total, conv)}<div class="tile-caption">🔒 ${esc(t("totals.with_locked", { locked: money(c.total - c.available, c.currency) }))}</div></div>
-      </div>` : `<div class="tile-value">${esc(money(c.total, c.currency))}</div>${convertedLine(c.total, conv)}`);
+        ${figure(c.available - later, c.currency, t("totals.available_now"), conv)}
+        ${later ? figure(c.available, c.currency, `⏳ ${t("totals.with_later", { days, later: money(later, c.currency) })}`, conv, "tile-later") : ""}
+        ${locked ? figure(c.total, c.currency, `🔒 ${t("totals.with_locked", { locked: money(locked, c.currency) })}`, conv, "tile-locked") : ""}
+      </div>`;
+}
 
 // A change in the box's currency and, with `conv`, the same change in the default currency
 export function changeLine(current, previous, currency, percent, conv) {
@@ -41,6 +52,7 @@ export function renderTotals(totals, combined = null) {
   const rates = Object.fromEntries((combined?.rates ?? []).map((r) => [r.base, r.rate]));
   const conv = (c) => (combined && c.currency !== combined.currency && rates[c.currency] !== undefined
     ? { rate: rates[c.currency], currency: combined.currency } : null);
+  state.combined = combined;
   $("#totals").innerHTML = (combined ? combinedTile(combined) : "") + totals.map((c) => currencyTile(c, conv(c))).join("");
 }
 

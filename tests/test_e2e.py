@@ -383,6 +383,33 @@ def test_update_balances_of_every_account_at_once(page):
     page.locator("#totals .tile-value", has_text="150.25").wait_for()
 
 
+def test_investments_show_apart_from_what_is_available_now(page):
+    """Investments show as available within the days set in the settings (#250); with 0 they count as available now."""
+    euro = 10000
+    for name, kind, amount in (("Bank", "bank", 100), ("Fund", "investment", 2000)):
+        account = page.request.post("/api/accounts", data={"name": name, "type": kind}).json()
+        page.request.post(f"/api/accounts/{account['id']}/balances", data={"date": "2026-01-01", "amount": amount * euro})
+    open_app(page)
+    tile = page.locator("#totals .tile").first
+    tile.locator(".tile-figures > div", has_text="Available now").locator(".tile-value", has_text="100.00").wait_for()
+    later = tile.locator(".tile-later")
+    later.locator(".tile-value", has_text="2,100.00").wait_for()
+    assert "within 3 day(s)" in later.text_content() and "2,000.00" in later.text_content()
+
+    page.click("#settings-btn")
+    page.fill("#investment-days", "7")
+    page.click("#settings-form button[type=submit]")
+    later.locator(".tile-caption", has_text="within 7 day(s)").wait_for()
+    assert page.evaluate("fetch('/api/preferences').then((r) => r.json())")["investment_days"] == 7
+
+    page.click("#settings-btn")
+    page.fill("#investment-days", "0")
+    page.click("#settings-form button[type=submit]")
+    later.wait_for(state="detached")
+    assert tile.locator(".tile-figures").count() == 0
+    tile.locator(".tile-value", has_text="2,100.00").wait_for()
+
+
 def test_the_data_menu_closes_with_escape_a_click_outside_or_an_item(page):
     """The Import / export menu opens under its button and closes with Esc, a click outside or one of its items."""
     open_app(page)
@@ -717,7 +744,8 @@ def test_language_format_and_time_zone_follow_the_user_not_the_browser(page, bro
     page.click("#settings-form button[type=submit]")
     page.locator("#update-btn", has_text="Actualizar").wait_for()
     assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
-        "saved": True, "lang": "es", "locale": "de-DE", "time_zone": "Pacific/Auckland", "institution_boxes": False}
+        "saved": True, "lang": "es", "locale": "de-DE", "time_zone": "Pacific/Auckland", "institution_boxes": False,
+        "investment_days": 3}
     other = browser.new_context(base_url=server)
     tab = other.new_page()
     tab.goto("/")
@@ -732,7 +760,8 @@ def test_the_first_browser_stores_its_own_preferences(page):
     open_app(page)
     page.locator("#update-btn", has_text="Actualizar").wait_for()
     assert page.evaluate("fetch('/api/preferences').then((r) => r.json())") == {
-        "saved": True, "lang": "es", "locale": "en-US", "time_zone": "", "institution_boxes": False}
+        "saved": True, "lang": "es", "locale": "en-US", "time_zone": "", "institution_boxes": False,
+        "investment_days": 3}
 
 
 def test_the_page_sends_its_local_date(page):

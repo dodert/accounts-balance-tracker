@@ -254,6 +254,8 @@ class CurrencyTotal(BaseModel):
     date: Date | None
     # Part of the total that can be used today (accounts whose available_from has come)
     available: Units
+    # Part of `available` in investment and crypto accounts, which takes a few days to get (#250)
+    available_later: Units = Decimal(0)
     # Available part on the first date with a recorded balance
     first_available: Units | None = None
 
@@ -273,6 +275,7 @@ class CombinedTotal(BaseModel):
     currency: str
     total: Units
     available: Units
+    available_later: Units = Decimal(0)
     rates: list[FxRateOut]
     # Currencies left out: no rate stored and the service could not be reached
     missing: list[str]

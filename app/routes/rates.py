@@ -45,7 +45,7 @@ def router(ctx: Context) -> APIRouter:
 
     def combined_total(request: Request, totals: list[dict], fallback: list, refresh: bool) -> CombinedTotal:
         target = settings.default_currency
-        total = available = Decimal(0)
+        total = available = available_later = Decimal(0)
         rates, missing = [], []
         with rate_source(request, fallback) as (store, fetch):
             if refresh:
@@ -58,10 +58,11 @@ def router(ctx: Context) -> APIRouter:
                     continue
                 total += c["total"] * rate.rate
                 available += c["available"] * rate.rate
+                available_later += c["available_later"] * rate.rate
                 if c["currency"] != target:
                     rates.append(FxRateOut(**vars(rate)))
         # Rounded to the ten-thousandth (half up) only when sent: schemas.Units
-        return CombinedTotal(currency=target, total=total, available=available, rates=rates, missing=missing)
+        return CombinedTotal(currency=target, total=total, available=available, available_later=available_later, rates=rates, missing=missing)
 
     async def totals_and_rates(request: Request) -> tuple[list[dict], list]:
         return await read_db(request, lambda db: (currency_totals(load(db)), own_rates(db) if multi else []))
