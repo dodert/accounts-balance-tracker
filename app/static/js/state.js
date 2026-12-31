@@ -3,12 +3,14 @@
 export const ACCOUNT_TYPES = ["bank", "savings", "investment", "pension", "crypto", "cash", "loan", "other"];
 // The types whose account dialog has contributions (money put in), drawn next to the balance on the charts
 export const INVESTMENT_TYPES = ["investment", "pension", "crypto"];
+// The types whose money takes a few days to get (#250; app/history.py LATER_TYPES): not available now in the totals
+export const LATER_TYPES = ["investment", "crypto"];
 
 // ALL_CURRENCIES: the charts of every currency, one after the other, each in its own currency
 export const ALL_CURRENCIES = "*";
 // CONVERTED: every account converted into the default currency (every date at today's rate), on one chart
 export const CONVERTED = "=";
-export const state = { about: null, accounts: [], milestones: [], contributions: [], schedules: [], mortgages: [], histories: [], ownHistories: [], currencies: [], mode: "amounts", currency: null, editing: null, maximized: null, group: savedGroup(), boxes: savedBoxes(), trendMode: savedTrendMode() };
+export const state = { about: null, accounts: [], milestones: [], contributions: [], schedules: [], mortgages: [], histories: [], ownHistories: [], currencies: [], mode: "amounts", currency: null, editing: null, maximized: null, group: savedGroup(), boxes: savedBoxes(), trendMode: savedTrendMode(), investmentDays: savedInvestmentDays() };
 
 // Chart grouping (by account or by institution), remembered in this browser
 export function savedGroup() {
@@ -19,6 +21,20 @@ export function savedGroup() {
 // copy of the user's preference (settings.js), used until it is loaded
 export function savedBoxes() {
   try { return localStorage.getItem("abt-boxes") === "1"; } catch { return false; }
+}
+
+// In how many days the money of investment and crypto accounts can be had (#250): the boxes at the top show it apart
+// from what is available now (0 = available now). The browser's copy of the user's preference (settings.js)
+export function savedInvestmentDays() {
+  try {
+    const days = Number.parseInt(localStorage.getItem("abt-investment-days") ?? "", 10);
+    return Number.isInteger(days) && days >= 0 && days <= 30 ? days : 3;
+  } catch { return 3; }
+}
+export function setInvestmentDays(days) {
+  const n = Number.parseInt(days, 10);
+  state.investmentDays = Number.isInteger(n) && n >= 0 && n <= 30 ? n : 3;
+  try { localStorage.setItem("abt-investment-days", String(state.investmentDays)); } catch {}
 }
 
 // What the chart's background compares (#148): "gain" (the default) = the value minus what was contributed, for
