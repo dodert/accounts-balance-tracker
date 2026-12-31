@@ -1,4 +1,4 @@
-// Settings: language, regional format, time zone, the boxes per institution, what the chart's background compares and whether a new version's
+// Settings: language, regional format, time zone, the boxes per institution, the days to get investments' money, what the chart's background compares and whether a new version's
 // changes show on their own; and the list of daily backups made by the server.
 import { renderAccounts } from "./accounts.js";
 import { api, browserTimeZone, savedTimeZone, setTimeZone } from "./api.js";
@@ -8,14 +8,14 @@ import { $, esc } from "./dom.js";
 import { openDialog } from "./modal.js";
 import { REGIONAL_LOCALES } from "./format.js";
 import { setBoxes } from "./groups.js";
-import { setTrendMode, state } from "./state.js";
-import { loadTotals } from "./totals.js";
+import { setInvestmentDays, setTrendMode, state } from "./state.js";
+import { loadTotals, renderTotals } from "./totals.js";
 
 // Language, format and time zone are kept with the user's data (#239), so they follow the user to any browser; the
 // browser keeps a copy (localStorage) so other pages, and this one before asking, start with them. The first browser
 // to load the page after this change stores its own.
-// "Group by institution" (#243) is kept there too.
-const currentPreferences = () => ({ lang: savedLang(), locale: savedLocale(), time_zone: savedTimeZone(), institution_boxes: state.boxes });
+// "Group by institution" (#243) and the days to get the money of investments (#250) are kept there too.
+const currentPreferences = () => ({ lang: savedLang(), locale: savedLocale(), time_zone: savedTimeZone(), institution_boxes: state.boxes, investment_days: state.investmentDays });
 export const savePreferences = () => api("/api/preferences", { method: "PUT", json: currentPreferences() });
 
 export async function loadPreferences() {
@@ -24,6 +24,10 @@ export async function loadPreferences() {
   setLang(prefs.lang);
   setLocale(prefs.locale);
   setTimeZone(prefs.time_zone);
+  if (prefs.investment_days !== state.investmentDays) {
+    setInvestmentDays(prefs.investment_days);
+    if (state.totals) renderTotals(state.totals, state.combined);
+  }
   // Stored before the boxes existed: this browser's choice is stored
   if (prefs.institution_boxes === null || prefs.institution_boxes === undefined) return savePreferences();
   setBoxes(prefs.institution_boxes);
@@ -112,6 +116,7 @@ export function initSettings() {
     renderLocaleOptions();
     renderTimeZoneOptions();
     $("#trend-select").value = state.trendMode;
+    $("#investment-days").value = state.investmentDays;
     changelogAuto = (await api("/api/changelog/state")).auto;
     $("#changelog-auto-setting").checked = changelogAuto;
     renderBackups();
@@ -123,6 +128,7 @@ export function initSettings() {
     setLang($("#lang-select").value);
     setLocale($("#locale-select").value);
     setTimeZone($("#tz-select").value);
+    setInvestmentDays($("#investment-days").value);
     await savePreferences();
     setTrendMode($("#trend-select").value);
     if ($("#changelog-auto-setting").checked !== changelogAuto) { // kept with the user's data (#205)
