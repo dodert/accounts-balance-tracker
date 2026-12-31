@@ -180,6 +180,20 @@ def test_available_from(client):
     assert client.get("/api/summary").json()[0]["available"] == 1160
 
 
+def test_investments_are_available_later(client):
+    """Investment and crypto balances are reported apart (available_later); pensions and locked ones are not."""
+    from datetime import date, timedelta
+
+    future = (date.today() + timedelta(days=30)).isoformat()
+    accounts = {name: make_account(client, name, **extra) for name, extra in (
+        ("Bank", {}), ("Fund", {"type": "investment"}), ("Coins", {"type": "crypto"}), ("Pension", {"type": "pension"}),
+        ("Options", {"type": "investment", "available_from": future}))}
+    for amount, account in zip((100, 2000, 300, 4000, 50000), accounts.values(), strict=True):
+        add(client, account["id"], "2026-01-01", amount)
+    summary = client.get("/api/summary").json()[0]
+    assert summary["total"] == 56400 and summary["available"] == 6400 and summary["available_later"] == 2300
+
+
 def test_contributions(client):
     """Contributions (negative: withdrawals) can be created, edited, listed and deleted, and go with their account."""
     a = client.post("/api/accounts", json={"name": "Fund", "type": "investment"}).json()

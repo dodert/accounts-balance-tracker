@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import clock
-from .models import Account, Balance, Contribution
+from .models import Account, AccountType, Balance, Contribution
 
 Series = list[tuple[date, Decimal]]  # an account's balances, oldest first
 
@@ -101,6 +101,11 @@ def is_available(account: Account, day: date) -> bool:
     return account.available_from is None or account.available_from <= day
 
 
+# The types whose money takes a few days to reach (selling and settling, #250): available, but not right now.
+# Pensions are not among them: they stay as before (available unless `available_from` says otherwise).
+LATER_TYPES = (AccountType.investment, AccountType.crypto)
+
+
 def available_totals(accounts: list[Account], dates: list[date], per_account: dict[int, list[Decimal | None]]) -> list[Decimal]:
     """Per date, the sum of the balances of the accounts already available on that date."""
     return [
@@ -116,7 +121,9 @@ def currency_totals(ledger: Ledger) -> list[dict]:
         group = [a for a in ledger.accounts if a.currency == currency]
         dates, totals, per_account = history(subset(ledger, group))
         today = clock.today()
-        available = sum((v[-1] for a in group if (v := per_account[a.id]) and v[-1] is not None and is_available(a, today)), Decimal(0))
+        last = [(a, v[-1]) for a in group if (v := per_account[a.id]) and v[-1] is not None and is_available(a, today)]
+        available = sum((value for _, value in last), Decimal(0))
+        available_later = sum((value for a, value in last if a.type in LATER_TYPES), Decimal(0))
         out.append({
             "currency": currency,
             "accounts": sum(1 for a in group if not a.archived),
@@ -127,6 +134,7 @@ def currency_totals(ledger: Ledger) -> list[dict]:
             "first_total": totals[0] if len(totals) > 1 else None,
             "first_date": dates[0] if len(dates) > 1 else None,
             "available": available,
+            "available_later": available_later,
             "first_available": available_totals(group, dates[:1], per_account)[0] if len(dates) > 1 else None,
         })
     return out

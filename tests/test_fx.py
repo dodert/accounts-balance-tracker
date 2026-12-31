@@ -47,6 +47,15 @@ def test_combined_total_fetches_once_a_day(fx):
     assert refreshed["total"] == 1475 and len(rates.calls) == 2
 
 
+def test_combined_total_converts_the_investments_part(fx):
+    """The combined total also converts the part in investments (#250) at each currency's rate."""
+    client, _ = fx
+    a = client.post("/api/accounts", json={"name": "Fund", "currency": "USD", "type": "investment"}).json()
+    client.post(f"/api/accounts/{a['id']}/balances", json={"date": "2026-01-01", "amount": 1000})
+    combined = client.get("/api/summary/combined").json()
+    assert combined["total"] == 2350 and combined["available"] == 2350 and combined["available_later"] == 900
+
+
 def test_todays_rate_is_asked_again_after_3_hours(fx, tmp_path, monkeypatch):
     """Today's rate is used for 3 hours, then asked again."""
     import sqlite3
