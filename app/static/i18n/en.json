@@ -138,6 +138,7 @@
   "totals.part_none": "No accounts with a balance",
   "totals.part_sum": "Sum",
   "chart.with_locked": "Including what is not available yet",
+  "chart.with_investments": "Including investments",
   "chart.trend_up": "Up or flat over the range",
   "chart.trend_falling": "Above its start, but trending down",
   "chart.trend_down": "Down over the range",
