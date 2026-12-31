@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.57.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.56.0...v0.57.0) (2026-12-31)
+
+
+### Features
+
+* draw an 'available now' line on the total charts ([ac75852](https://github.com/dodert/accounts-balance-tracker/commit/ac758528f20dd8acc8d9328e8f337d9187b883d7))
+* draw an "available now" line on the total charts ([8c969d5](https://github.com/dodert/accounts-balance-tracker/commit/8c969d5bb26a3cac017d022d17192f5fa0a6c320)), refs [#254](https://github.com/dodert/accounts-balance-tracker/issues/254)
+* list the accounts behind each totals figure on hover ([4d893e2](https://github.com/dodert/accounts-balance-tracker/commit/4d893e2f11f332f6f8eaa266ae5ee1c6ff694f05)), refs [#252](https://github.com/dodert/accounts-balance-tracker/issues/252)
+* show investments apart in the totals, with the accounts behind each figure ([7945782](https://github.com/dodert/accounts-balance-tracker/commit/7945782f9243b1f3849d1c93287c4deda6aa6f25))
+* show investments as available within a few days in the totals ([ba92c4a](https://github.com/dodert/accounts-balance-tracker/commit/ba92c4af14e293bb79c778a83b95c765e481b271)), refs [#250](https://github.com/dodert/accounts-balance-tracker/issues/250)
+
+
+### Bug fixes
+
+* **deps:** bump python from `08a4c22` to `0f67aa5` ([97c3522](https://github.com/dodert/accounts-balance-tracker/commit/97c352220c8472a89e934aabecc715142edf4743))
+* **deps:** bump python from `08a4c22` to `0f67aa5` ([46ea2de](https://github.com/dodert/accounts-balance-tracker/commit/46ea2dee54bcf313c4e9b5a3062d842eeebbd6ad))
+* **deps:** bump the python-packages group across 1 directory with 7 updates ([0e071bd](https://github.com/dodert/accounts-balance-tracker/commit/0e071bdaa0101b471ec4afd5e65cff4ec05b9789))
+* **deps:** bump the python-packages group across 1 directory with 7 updates ([d2779dd](https://github.com/dodert/accounts-balance-tracker/commit/d2779dd466fed402ef2c96af74528e2cf4558043))
+
 ## [0.56.0](https://github.com/dodert/accounts-balance-tracker/compare/v0.55.0...v0.56.0) (2026-12-19)
 
 
