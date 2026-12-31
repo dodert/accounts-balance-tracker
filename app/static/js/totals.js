@@ -1,8 +1,10 @@
 // The boxes with the totals per currency and all of them in the default currency.
 import { api } from "./api.js";
 import { $, esc, showError } from "./dom.js";
-import { changeCell, fmtDate, money, signedMoney } from "./format.js";
-import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
+import { hideTooltip, placeTooltip } from "./charts.js";
+import { changeCell, fmtDate, money, notAvailableYet, signedMoney } from "./format.js";
+import { institutionBoxes } from "./groups.js";
+import { ALL_CURRENCIES, CONVERTED, LATER_TYPES, state } from "./state.js";
 
 // --- Totals ---
 
@@ -13,19 +15,48 @@ import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
 // (amounts in ten-thousandths; a converted one rounded to the ten-thousandth)
 export const converted = (value, conv) => (conv ? Math.round(value * conv.rate) : null);
 export const convertedLine = (value, conv) => (conv ? `<div class="tile-converted">≈ ${esc(money(converted(value, conv), conv.currency))}</div>` : "");
-const figure = (value, currency, caption, conv, cls = "") => `<div${cls ? ` class="${cls}"` : ""}>` +
-  `<div class="tile-value">${esc(money(value, currency))}</div>${convertedLine(value, conv)}<div class="tile-caption">${esc(caption)}</div></div>`;
-export function figures(c, conv = null) {
+// Each figure names its part (now, later, locked or total) and what that part adds up to, for the list of its
+// accounts on hover or focus (#252); `all`: the combined box, whose accounts are in every currency
+const figure = (value, currency, caption, conv, part, amount, all, cls = "") =>
+  `<div class="tile-figure${cls ? ` ${cls}` : ""}" tabindex="0" data-part="${part}" data-amount="${amount}" data-currency="${esc(all ? "" : currency)}">` +
+  `<div class="tile-value">${esc(money(value, currency))}</div>${convertedLine(value, conv)}${caption ? `<div class="tile-caption">${esc(caption)}</div>` : ""}</div>`;
+export function figures(c, conv = null, all = false) {
   const days = state.investmentDays;
   const later = days > 0 ? (c.available_later ?? 0) : 0;
   const locked = c.total - c.available;
-  if (!later && !locked) return `<div class="tile-value">${esc(money(c.total, c.currency))}</div>${convertedLine(c.total, conv)}`;
+  if (!later && !locked) return figure(c.total, c.currency, "", conv, "total", c.total, all);
   return `
       <div class="tile-figures">
-        ${figure(c.available - later, c.currency, t("totals.available_now"), conv)}
-        ${later ? figure(c.available, c.currency, `⏳ ${t("totals.with_later", { days, later: money(later, c.currency) })}`, conv, "tile-later") : ""}
-        ${locked ? figure(c.total, c.currency, `🔒 ${t("totals.with_locked", { locked: money(locked, c.currency) })}`, conv, "tile-locked") : ""}
+        ${figure(c.available - later, c.currency, t("totals.available_now"), conv, "now", c.available - later, all)}
+        ${later ? figure(c.available, c.currency, `⏳ ${t("totals.with_later", { days, later: money(later, c.currency) })}`, conv, "later", later, all, "tile-later") : ""}
+        ${locked ? figure(c.total, c.currency, `🔒 ${t("totals.with_locked", { locked: money(locked, c.currency) })}`, conv, "locked", locked, all, "tile-locked") : ""}
       </div>`;
+}
+
+// The part of the totals an account's balance is in: locked (available_from still to come), later (investments,
+// with days set in ⚙) or now
+const partOf = (a) => (notAvailableYet(a) ? "locked" : state.investmentDays > 0 && LATER_TYPES.includes(a.type) ? "later" : "now");
+
+// The list behind a figure (#252): the accounts with a balance (not 0) in its part, by institution, each with its last
+// balance; in the combined box, converted at its rates (≈) next to its own amount. A figure that adds to the previous
+// one lists only what it adds. The sum is the figure's part, as the server added it up.
+export function breakdown(part, currency, amount) {
+  const combined = currency === "" ? state.combined : null;
+  const target = combined?.currency ?? currency;
+  const rates = Object.fromEntries((combined?.rates ?? []).map((r) => [r.base, r.rate]));
+  const accounts = state.accounts.filter((a) => a.balance && (combined ? !combined.missing.includes(a.currency) : a.currency === currency)
+    && (part === "total" || partOf(a) === part));
+  const value = (a) => {
+    if (!combined || a.currency === target) return `<span class="tt-value">${esc(money(a.balance, a.currency))}</span>`;
+    return `<span class="tt-value">≈ ${esc(money(Math.round(a.balance * rates[a.currency]), target))}</span> <span class="tt-own">${esc(money(a.balance, a.currency))}</span>`;
+  };
+  const title = { now: t("totals.available_now"), later: `⏳ ${t("totals.part_later", { days: state.investmentDays })}`, locked: `🔒 ${t("totals.part_locked")}`, total: t("totals.part_total") }[part];
+  const boxes = institutionBoxes(accounts, (a) => a.institution, (a) => a.name);
+  return `<div class="tt-date">${esc(title)}</div>` + (accounts.length ? boxes.map((box) =>
+    `<div class="tt-institution">${esc(box.institution ?? t("chart.no_institution"))}</div>` +
+    box.items.map((a) => `<div class="tt-row"><span class="tt-name">${esc(a.name)}</span>${value(a)}</div>`).join("")).join("")
+    : `<div class="tt-row">${esc(t("totals.part_none"))}</div>`) +
+    `<div class="tt-row tt-total"><span class="tt-name">${esc(t("totals.part_sum"))}</span><span class="tt-value">${combined ? "≈ " : ""}${esc(money(amount, target))}</span></div>`;
 }
 
 // A change in the box's currency and, with `conv`, the same change in the default currency
@@ -64,7 +95,7 @@ export function combinedTile(c) {
     <div class="tile tile-combined">
       <div class="tile-label">${esc(t("totals.combined", { currency: c.currency }))}
         <button type="button" class="icon fx-refresh" title="${esc(t("fx.refresh"))}" aria-label="${esc(t("fx.refresh"))}">↻</button></div>
-      ${figures(c)}
+      ${figures(c, null, true)}
       ${c.rates.map((r) => `<div class="tile-sub">${rate(r)}</div>`).join("")}
       ${c.missing.length ? `<div class="tile-sub error">${esc(t("fx.missing", { currencies: c.missing.join(", ") }))}</div>` : ""}
     </div>`;
@@ -97,6 +128,28 @@ export async function loadTotals() {
 }
 
 export function initTotals() {
+  // The accounts behind a figure (#252): on hover, or on focus (keyboard, a tap on a touch screen)
+  const show = (el, e) => {
+    $("#tooltip").innerHTML = breakdown(el.dataset.part, el.dataset.currency, Number(el.dataset.amount));
+    placeTooltip(e);
+  };
+  $("#totals").addEventListener("pointermove", (e) => {
+    const el = e.target.closest(".tile-figure");
+    if (el) show(el, e);
+  });
+  $("#totals").addEventListener("pointerout", (e) => {
+    const el = e.target.closest(".tile-figure");
+    if (el && !el.contains(e.relatedTarget) && document.activeElement !== el) hideTooltip();
+  });
+  $("#totals").addEventListener("focusin", (e) => {
+    const el = e.target.closest(".tile-figure");
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    show(el, { clientX: r.left + 20, clientY: r.top });
+  });
+  $("#totals").addEventListener("focusout", (e) => {
+    if (e.target.closest(".tile-figure")) hideTooltip();
+  });
   // Refresh the exchange rates now (only the currencies and the date go to the service, never amounts)
   $("#totals").addEventListener("click", async (e) => {
     const btn = e.target.closest(".fx-refresh");

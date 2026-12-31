@@ -3,6 +3,8 @@
 export const ACCOUNT_TYPES = ["bank", "savings", "investment", "pension", "crypto", "cash", "loan", "other"];
 // The types whose account dialog has contributions (money put in), drawn next to the balance on the charts
 export const INVESTMENT_TYPES = ["investment", "pension", "crypto"];
+// The types whose money takes a few days to get (#250; app/history.py LATER_TYPES): not available now in the totals
+export const LATER_TYPES = ["investment", "crypto"];
 
 // ALL_CURRENCIES: the charts of every currency, one after the other, each in its own currency
 export const ALL_CURRENCIES = "*";
