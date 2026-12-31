@@ -6,7 +6,7 @@ import { openDialog } from "./modal.js";
 import { axisLabels, changeCell, compactMoney, exactMoney, fmtDate, fmtPct, lockBadge, money, today, uncoveredBadge } from "./format.js";
 import { boxHeading, institutionBoxes, sumsByCurrency } from "./groups.js";
 import { highlight, seriesMatches } from "./search.js";
-import { ALL_CURRENCIES, CONVERTED, state } from "./state.js";
+import { ALL_CURRENCIES, CONVERTED, LATER_TYPES, state } from "./state.js";
 
 export const SERIES_SLOTS = 16; // categorical colours; past these they repeat (never grey)
 export const slotColor = (slot) => `var(--s${((slot - 1) % SERIES_SLOTS) + 1})`;
@@ -623,6 +623,18 @@ export const ttRow = (s, value, sub = "") =>
   (sub ? `<div class="tt-since">${sub}</div>` : "");
 export const sinceText = (s, v, currency) => (s.start !== null && s.start !== undefined ? `${changeCell(v, s.start, currency, true)} ${esc(t("chart.since_start"))}` : "");
 
+// What is available now on each date of `h` (#254): the available part without the investment and crypto accounts,
+// which take the days set in ⚙ to get (#250), as the boxes at the top show it. null when no such account has a
+// balance there, or with 0 days set (investments then count as available now)
+export function availableNow(h) {
+  if (state.investmentDays <= 0) return null;
+  const byId = new Map(state.accounts.map((a) => [a.id, a]));
+  const later = h.accounts.map((s) => [byId.get(s.account_id), s.values]).filter(([a]) => a && LATER_TYPES.includes(a.type));
+  if (!later.some(([, values]) => values.some((v) => v))) return null;
+  return h.dates.map((d, i) => h.available[i] - later.reduce((sum, [a, values]) =>
+    sum + (values[i] !== null && (!a.available_from || a.available_from <= d) ? values[i] : 0), 0));
+}
+
 // The custom dates of the balances' charts and dragging to zoom into them (not on the mortgages' chart)
 const zoomOpts = () => ({ view: zoomView(), onZoom: (from, to) => zoomTo(from, to)?.catch?.(showError) });
 
@@ -695,10 +707,14 @@ export function renderBlock(h, el) {
     const locked = h.available.some((v, i) => v !== h.total[i]);
     // With balances not available yet, the main line is what is available; the total with them is secondary
     const summary = state.totals?.find((c) => c.currency === cur);
-    const main = locked ? { name: t("chart.available"), values: h.available, color: "var(--total)", total: true, start: h.first_available ?? summary?.first_available ?? firstValue(h.available) } : total;
+    let main = locked ? { name: t("chart.available"), values: h.available, color: "var(--total)", total: true, start: h.first_available ?? summary?.first_available ?? firstValue(h.available) } : total;
     const withLocked = { ...total, name: t("chart.with_locked"), color: "var(--muted)", total: false, dashed: true };
+    // What is available now, without the investments (#254): its own line, the main one then includes them
+    const nowValues = availableNow(h);
+    const now = nowValues && { name: t("totals.available_now"), values: nowValues, color: "var(--accent)", total: false };
+    if (now) main = { ...main, name: t("chart.with_investments") };
     const drawn = drawChart(box, {
-      dates: h.dates, series: locked ? [main, withLocked] : [total], height: big, area: true, ...zoomOpts(), trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), main.values, main.start),
+      dates: h.dates, series: [main, now, locked && withLocked].filter(Boolean), height: big, area: true, ...zoomOpts(), trend: backgroundTrend(h, h.accounts.map((a) => a.account_id), main.values, main.start),
       milestones: milestonesFor(h.accounts.map((a) => a.account_id)),
       ref: main.start !== null ? { value: main.start, label: t("chart.start", { amount: money(main.start, cur) }) } : null,
       axis: (ticks) => axisLabels(ticks, cur),
@@ -706,6 +722,7 @@ export function renderBlock(h, el) {
         accounts.filter((a) => a.values[idx] !== null).map((a) => ttRow(a, money(a.values[idx], cur))).join(""),
     });
     el.legend.innerHTML = lineLegend([
+      now && { kind: "solid", label: now.name, color: now.color },
       { kind: "total", label: main.name, color: "var(--total)" },
       locked && { kind: "dashed", label: t("chart.with_locked") },
       ...extraLines(drawn),
@@ -752,9 +769,11 @@ export function renderBlock(h, el) {
 
   // The amounts as a table: total and every account, on the custom dates when zoomed in (#223)
   const view = zoomView();
+  const nowValues = availableNow(h);
+  const main = nowValues ? [{ name: t("totals.available_now"), values: nowValues }] : [];
   const cols = h.available.some((v, i) => v !== h.total[i])
-    ? [{ name: t("chart.available"), values: h.available }, { name: t("chart.with_locked"), values: h.total }, ...accounts]
-    : [total, ...accounts];
+    ? [...main, { name: t(nowValues ? "chart.with_investments" : "chart.available"), values: h.available }, { name: t("chart.with_locked"), values: h.total }, ...accounts]
+    : [...main, nowValues ? { ...total, name: t("chart.with_investments") } : total, ...accounts];
   el.table.innerHTML = `<thead><tr><th>${esc(t("update.date"))}</th>${cols.map((s) => `<th class="num">${esc(s.name)}${s.detail ? `<span class="sub">${esc(s.detail)}</span>` : ""}</th>`).join("")}</tr></thead><tbody>` +
     h.dates.map((d, i) => (inView(d, view) ? `<tr><td>${esc(fmtDate(d))}</td>${cols.map((s) => `<td class="num">${esc(money(s.values[i], cur))}</td>`).join("")}</tr>` : "")).reverse().join("") + "</tbody>";
 }

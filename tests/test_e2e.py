@@ -403,6 +403,12 @@ def test_investments_show_apart_from_what_is_available_now(page):
     later.hover()
     tip.locator(".tt-row", has_text="Fund").wait_for()
     assert "Bank" not in tip.text_content() and "2,000.00" in tip.text_content()
+    # The total chart draws what is available now apart (#254): legend and table
+    page.locator("#chart-legend .legend-item", has_text="Available now").wait_for()
+    page.locator("#chart-legend .legend-item", has_text="Including investments").wait_for()
+    headers = page.locator("#chart-table thead th").all_text_contents()
+    assert headers[1:3] == ["Available now", "Including investments"]
+    assert page.locator("#chart-table tbody tr").first.locator("td").nth(1).text_content() == "€100.00"
 
     page.click("#settings-btn")
     page.fill("#investment-days", "7")
